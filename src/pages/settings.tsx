@@ -1,6 +1,7 @@
 // Settings: the vault, security (passphrase, auto-lock), appearance, and the activity log.
 import { Activity, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { AgentsSection } from '@/components/agents';
 import { formatBytes } from '@/components/asset-viewer';
 import { PageFrame } from '@/components/shell';
 import { Button, Dialog, Field, Input, Prop, Select } from '@/components/ui';
@@ -31,6 +32,8 @@ const OPS: Record<string, string> = {
   'asset.add': 'Attached a file',
   'asset.export': 'Saved a decrypted copy',
   'passphrase.change': 'Changed the passphrase',
+  'token.create': 'Created an agent token',
+  'token.revoke': 'Revoked an agent token',
 };
 
 export function SettingsScreen() {
@@ -120,6 +123,10 @@ export function SettingsScreen() {
             </div>
           </Section>
 
+          <Section title="Agents (MCP)">
+            <AgentsSection settings={settings} save={save} />
+          </Section>
+
           <Section title="Appearance">
             <div className="flex h-10 items-center gap-3 text-[13px]">
               <Palette className="size-4 text-muted-foreground" />
@@ -148,7 +155,10 @@ export function SettingsScreen() {
               <div className="space-y-px">
                 {audit.map((a, i) => (
                   <div key={i} className="flex h-7 items-center gap-2 text-[12.5px]">
-                    <span className="min-w-0 flex-1 truncate">{OPS[a.op] ?? a.op}</span>
+                    <span className="min-w-0 flex-1 truncate">
+                      {OPS[a.op] ?? a.op}
+                      {a.by && <span className="ml-1.5 text-purple">by {a.by.replace(/^agent:/, '')}</span>}
+                    </span>
                     <span className="shrink-0 text-faint" title={day(a.at)}>
                       {relative(a.at)}
                     </span>

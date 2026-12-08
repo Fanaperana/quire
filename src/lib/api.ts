@@ -121,6 +121,7 @@ export interface AuditEntry {
   at: string;
   op: string;
   target: string | null;
+  by: string | null;
 }
 
 export type RemoteConfig = { kind: 'folder'; path: string } | { kind: 'server'; url: string; token: string };
@@ -144,6 +145,23 @@ export interface SyncStatus {
 export interface AppSettings {
   auto_lock_minutes: number;
   sync_minutes: number;
+  mcp_enabled: boolean;
+  mcp_port: number;
+}
+
+export interface TokenInfo {
+  id: string;
+  name: string;
+  scope: { root: string | null; write: boolean };
+  created_at: string;
+  last_used: string | null;
+}
+
+export interface McpInfo {
+  enabled: boolean;
+  port: number;
+  url: string;
+  error: string | null;
 }
 
 export interface PagePatch {
@@ -203,6 +221,11 @@ export const api = {
   settings: () => invoke<AppSettings>('settings_get'),
   setSettings: (settings: AppSettings) => invoke<void>('settings_set', { settings }),
   touch: () => invoke<void>('touch'),
+
+  mcpInfo: () => invoke<McpInfo>('mcp_info'),
+  tokens: () => invoke<TokenInfo[]>('tokens_list'),
+  createToken: (name: string, root: string | null, write: boolean) => invoke<{ info: TokenInfo; secret: string }>('token_create', { name, root, write }),
+  revokeToken: (id: string) => invoke<void>('token_revoke', { id }),
 };
 
 /** URL of a decrypted attachment, served from memory by the `quire://` protocol. */
