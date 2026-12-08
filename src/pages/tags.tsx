@@ -10,7 +10,7 @@ import { useAllTags } from '@/components/tag-editor';
 import { api, type PageSummary } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
-import { cn, relative } from '@/lib/utils';
+import { cn, plural, relative } from '@/lib/utils';
 import { TaskRow, useTasks } from './tasks';
 
 export function TagsScreen({ selected }: { selected: string[] }) {
@@ -142,7 +142,7 @@ export function TagsScreen({ selected }: { selected: string[] }) {
       />
       <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title={`Remove #${removing ?? ''} from every page?`}>
         <p className="mb-4 text-[13px] text-muted-foreground">
-          The pages stay; only the tag goes. {all.find((t) => t.name === removing)?.pages ?? 0} pages have it. Checklist <code className="font-mono text-[12px]">#tags</code> in page text are not touched.
+          The pages stay; only the tag goes. {plural(all.find((t) => t.name === removing)?.pages ?? 0, 'page')} {(all.find((t) => t.name === removing)?.pages ?? 0) === 1 ? 'has' : 'have'} it. Checklist <code className="font-mono text-[12px]">#tags</code> in page text are not touched.
         </p>
         <div className="flex justify-end gap-2">
           <Button size="md" onClick={() => setRemoving(null)}>
