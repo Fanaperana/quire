@@ -69,6 +69,15 @@ pub enum Change {
         line: usize,
         due: Option<String>,
     },
+    /// Rename a tag on every page that has it (merging into `to` if that tag exists).
+    RenameTag {
+        from: String,
+        to: String,
+    },
+    /// Remove a tag from every page.
+    RemoveTag {
+        name: String,
+    },
     AddAsset {
         name: String,
         mime: String,
@@ -90,6 +99,8 @@ impl Change {
             Change::PurgePage { .. } => "page.purge",
             Change::SetTask { .. } => "task.set",
             Change::SetTaskDue { .. } => "task.due",
+            Change::RenameTag { .. } => "tag.rename",
+            Change::RemoveTag { .. } => "tag.remove",
             Change::AddAsset { .. } => "asset.add",
         }
     }
@@ -111,7 +122,7 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             let order = next_order(v, parent.as_deref())?;
             let schema = if kind == PageKind::Database && schema.is_empty() { default_schema() } else { schema };
             let now = crate::now();
-            let page = Page { id: crate::new_id(), parent, kind, title: title.trim().to_string(), icon, body, props, schema, view: Value::Null, order, favorite: false, created_at: now.clone(), updated_at: now, deleted_at: None, purged: false, rev: 1, device: v.device().to_string() };
+            let page = Page { id: crate::new_id(), parent, kind, title: title.trim().to_string(), icon, body, props, schema, view: Value::Null, order, favorite: false, tags: vec![], created_at: now.clone(), updated_at: now, deleted_at: None, purged: false, rev: 1, device: v.device().to_string() };
             let id = page.id.clone();
             save(v, Object::Page(page))?;
             (Some(id.clone()), json!({ "id": id }))
@@ -145,6 +156,9 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             }
             if let Some(f) = patch.favorite {
                 p.favorite = f;
+            }
+            if let Some(t) = patch.tags {
+                p.tags = crate::tags::normalize_all(&t)?;
             }
             touch(v, &mut p);
             save(v, Object::Page(p))?;
@@ -227,6 +241,17 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             save(v, Object::Page(p))?;
             (Some(pid), Value::Null)
         }
+        Change::RenameTag { from, to } => {
+            let from = crate::tags::normalize(&from)?;
+            let to = crate::tags::normalize(&to)?;
+            let n = retag(v, &from, Some(&to))?;
+            (Some(from), json!({ "pages": n }))
+        }
+        Change::RemoveTag { name } => {
+            let name = crate::tags::normalize(&name)?;
+            let n = retag(v, &name, None)?;
+            (Some(name), json!({ "pages": n }))
+        }
         Change::AddAsset { name, mime, page: pg, bytes } => {
             if let Some(p) = &pg {
                 live_page(v, p)?;
@@ -241,6 +266,26 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
     };
     audit_by(v, name, target.as_deref(), by)?;
     Ok(out)
+}
+
+/// Replace (or drop) one tag on every live page that has it. Returns how many pages changed.
+fn retag(v: &Vault, from: &str, to: Option<&str>) -> Result<usize> {
+    let pages: Vec<Page> = v.state()?.pages.values().filter(|p| !p.purged && p.tags.iter().any(|t| t == from)).cloned().collect();
+    for mut p in pages.clone() {
+        let mut tags: Vec<String> = Vec::new();
+        for t in &p.tags {
+            let t = if t == from { to.map(String::from) } else { Some(t.clone()) };
+            if let Some(t) = t
+                && !tags.contains(&t)
+            {
+                tags.push(t);
+            }
+        }
+        p.tags = tags;
+        touch(v, &mut p);
+        save(v, Object::Page(p))?;
+    }
+    Ok(pages.len())
 }
 
 fn duplicate(v: &Vault, src: &Page, parent: Option<String>, top: bool) -> Result<String> {

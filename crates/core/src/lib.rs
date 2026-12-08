@@ -14,6 +14,7 @@ pub mod model;
 pub mod query;
 pub mod recovery;
 pub mod store;
+pub mod tags;
 pub mod sync;
 pub mod tasks;
 pub mod tokens;

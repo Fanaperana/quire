@@ -59,7 +59,11 @@ fn write_tools_change_the_vault_and_are_audited() {
     let (_, c) = tool(&v, &t, "create_page", json!({ "title": "Meeting notes", "body": "- [ ] follow up @2026-12-10" }));
     let id = c["id"].as_str().unwrap().to_string();
     assert_eq!(v.state().unwrap().pages[&id].parent.as_deref(), Some(work.as_str()), "goes under the scope root");
-    tool(&v, &t, "update_page", json!({ "id": id, "append": "More text" }));
+    tool(&v, &t, "update_page", json!({ "id": id, "append": "More text", "tags": ["Meetings", "#q1"] }));
+    let (_, found) = tool(&v, &t, "search_pages", json!({ "query": "#meetings" }));
+    assert_eq!(found["count"], 1);
+    let (_, read) = tool(&v, &t, "read_page", json!({ "id": id }));
+    assert_eq!(read["tags"], json!(["meetings", "q1"]));
     assert_eq!(v.state().unwrap().pages[&id].body, "- [ ] follow up @2026-12-10\nMore text");
     let (_, tasks) = tool(&v, &t, "list_tasks", json!({}));
     let line = tasks["tasks"][0]["line"].as_u64().unwrap();

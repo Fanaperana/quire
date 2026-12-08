@@ -69,6 +69,9 @@ pub struct Page {
     pub order: f64,
     #[serde(default)]
     pub favorite: bool,
+    /// Page tags, normalised (`tags::normalize`), in the order they were added.
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
     #[serde(default)]
@@ -138,6 +141,8 @@ pub struct PagePatch {
     pub schema: Option<Vec<PropDef>>,
     pub view: Option<Value>,
     pub favorite: Option<bool>,
+    /// Replaces the page's tags (normalised; empty and duplicate tags dropped).
+    pub tags: Option<Vec<String>>,
 }
 
 mod double_option {

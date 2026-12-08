@@ -202,6 +202,18 @@ fn recent(st: State<AppState>, limit: Option<usize>) -> Res<Vec<PageSummary>> {
     Ok(query::recent(&*st.vault()?.state().map_err(e)?, limit.unwrap_or(12)))
 }
 
+#[tauri::command]
+fn tags_list(st: State<AppState>) -> Res<Vec<quire_core::tags::TagCount>> {
+    Ok(quire_core::tags::all(&*st.vault()?.state().map_err(e)?))
+}
+
+/// Pages that have every one of the tags.
+#[tauri::command]
+fn pages_with_tags(st: State<AppState>, tags: Vec<String>) -> Res<Vec<PageSummary>> {
+    let tags = quire_core::tags::normalize_all(&tags).map_err(e)?;
+    Ok(query::with_tags(&*st.vault()?.state().map_err(e)?, &tags))
+}
+
 /// Titles and icons for page ids (the activity log names pages by id).
 #[tauri::command]
 fn pages_brief(st: State<AppState>, ids: Vec<String>) -> Res<Vec<PageSummary>> {
@@ -649,6 +661,8 @@ pub fn run() {
             recent,
             trash,
             pages_brief,
+            tags_list,
+            pages_with_tags,
             tasks,
             apply,
             audit_list,

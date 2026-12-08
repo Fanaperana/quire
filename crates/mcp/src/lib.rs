@@ -147,7 +147,7 @@ fn schema(props: Value, required: &[&str]) -> Value {
 
 fn tools(scope: &Scope) -> Vec<Value> {
     let mut t = vec![
-        json!({ "name": "search_pages", "description": "Search page titles and text. Every word must match.",
+        json!({ "name": "search_pages", "description": "Search page titles and text. Every word must match; a word like #finance matches the page tag 'finance'.",
             "inputSchema": schema(json!({ "query": { "type": "string" }, "limit": { "type": "integer" } }), &["query"]) }),
         json!({ "name": "list_pages", "description": "The page tree you may see: id, title, kind (page or database), parent. Give parent_id for the pages directly under one page.",
             "inputSchema": schema(json!({ "parent_id": { "type": "string" } }), &[]) }),
@@ -160,8 +160,8 @@ fn tools(scope: &Scope) -> Vec<Value> {
         t.extend([
             json!({ "name": "create_page", "description": "Create a page (or a database with kind 'database'). Without parent_id it goes at the top of your access. For a row in a database, use add_row.",
                 "inputSchema": schema(json!({ "title": { "type": "string" }, "body": { "type": "string", "description": "Markdown" }, "parent_id": { "type": "string" }, "kind": { "type": "string", "enum": ["page", "database"] } }), &["title"]) }),
-            json!({ "name": "update_page", "description": "Change a page's title or body. 'body' replaces the text; 'append' adds Markdown at the end.",
-                "inputSchema": schema(json!({ "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "append": { "type": "string" } }), &["id"]) }),
+            json!({ "name": "update_page", "description": "Change a page's title, body or tags. 'body' replaces the text; 'append' adds Markdown at the end; 'tags' replaces the page's tags (lowercase words such as finance or q1-launch).",
+                "inputSchema": schema(json!({ "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "append": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }), &["id"]) }),
             json!({ "name": "set_task", "description": "Tick or untick a checklist task. 'line' comes from list_tasks.",
                 "inputSchema": schema(json!({ "page_id": { "type": "string" }, "line": { "type": "integer" }, "done": { "type": "boolean" } }), &["page_id", "line", "done"]) }),
             json!({ "name": "add_row", "description": "Add a row to a database. 'properties' maps column names to values: text, number, option name, a list of option names, YYYY-MM-DD, or true/false. New option names are added to the column.",
@@ -189,7 +189,7 @@ fn visible(st: &Index, scope: &Scope, id: &str) -> Result<Page, String> {
 }
 
 fn brief(p: &Page) -> Value {
-    json!({ "id": p.id, "title": p.title, "kind": p.kind, "parent_id": p.parent, "updated_at": p.updated_at })
+    json!({ "id": p.id, "title": p.title, "kind": p.kind, "parent_id": p.parent, "tags": p.tags, "updated_at": p.updated_at })
 }
 
 /// Row values keyed by column name, for reading.
@@ -342,7 +342,8 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
             if body.as_ref().is_some_and(|b| b.len() > MAX_BODY) {
                 return Err("the page text is larger than 2 MB".into());
             }
-            apply(Change::UpdatePage { id: p.id.clone(), patch: PagePatch { title: a.get("title").and_then(Value::as_str).map(String::from), body, ..Default::default() } })?;
+            let tags = a.get("tags").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>());
+            apply(Change::UpdatePage { id: p.id.clone(), patch: PagePatch { title: a.get("title").and_then(Value::as_str).map(String::from), body, tags, ..Default::default() } })?;
             Ok(json!({ "id": p.id, "updated": true }))
         }
         "set_task" if scope.write => {

@@ -20,6 +20,7 @@ pub struct PageSummary {
     pub created_at: String,
     pub deleted_at: Option<String>,
     pub children: usize,
+    pub tags: Vec<String>,
 }
 
 fn summary(st: &State, p: &Page) -> PageSummary {
@@ -35,6 +36,7 @@ fn summary(st: &State, p: &Page) -> PageSummary {
         created_at: p.created_at.clone(),
         deleted_at: p.deleted_at.clone(),
         children: st.pages.values().filter(|c| c.parent.as_deref() == Some(p.id.as_str()) && visible(st, c)).count(),
+        tags: p.tags.clone(),
     }
 }
 
@@ -138,6 +140,18 @@ pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
         let mut score = 0;
         let mut ok = true;
         for w in &words {
+            if let Some(t) = w.strip_prefix('#') {
+                // `#tag` matches the page's tags (a prefix finds `#home` from `#ho`).
+                if !t.is_empty() && p.tags.iter().any(|x| x == t) {
+                    score += 25;
+                } else if !t.is_empty() && p.tags.iter().any(|x| x.starts_with(t)) {
+                    score += 15;
+                } else {
+                    ok = false;
+                    break;
+                }
+                continue;
+            }
             if title.starts_with(w.as_str()) {
                 score += 30;
             } else if title.contains(w.as_str()) {
@@ -150,7 +164,8 @@ pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
             }
         }
         if ok {
-            hits.push(Hit { page: summary(st, p), snippet: snippet(&p.body, &words[0]), score });
+            let first = words.iter().find(|w| !w.starts_with('#')).cloned().unwrap_or_default();
+            hits.push(Hit { page: summary(st, p), snippet: snippet(&p.body, &first), score });
         }
     }
     hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.page.updated_at.cmp(&a.page.updated_at)));
@@ -184,6 +199,13 @@ fn plain_links(s: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Visible pages that have every one of `tags` (normalised), newest first.
+pub fn with_tags(st: &State, tags: &[String]) -> Vec<PageSummary> {
+    let mut v: Vec<&Page> = st.pages.values().filter(|p| visible(st, p) && tags.iter().all(|t| p.tags.contains(t))).collect();
+    v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    v.into_iter().map(|p| summary(st, p)).collect()
 }
 
 /// Pages that link to `id` with `[[page:id…]]` or `[[Title]]`.
