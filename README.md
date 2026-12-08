@@ -48,14 +48,18 @@ Notion's structure without giving the text to a cloud.
   served to the window from memory, never written to disk in plaintext. "Save a copy…" exports one.
 - **Search.** Ctrl/⌘ K searches titles and text and runs commands.
 - **Pickers.** Dates use the shadcn/ui Calendar (react-day-picker) in a popover with Today,
-  Tomorrow and Clear; dropdowns use shadcn's Radix Select, both styled to match the app in light
-  and dark. No native OS date or select popups.
+  Tomorrow and Clear; dropdowns use shadcn's Radix Select and checkboxes its Radix Checkbox, all
+  styled to match the app in light and dark. No native OS date, select or checkbox popups.
 - **Agents (MCP).** Settings → Agents runs an MCP server on `127.0.0.1:47834`. Each token is
   limited to one page and everything under it (or the whole vault), read-only or read-write. Pages
   outside a token's scope do not exist for that agent. Changes by agents go through the same change
   log and show in the activity list with the token's name, and the open window refreshes.
 - **Security.** Passphrase plus a recovery key shown once, auto-lock after idle time, change the
   passphrase, and an encrypted activity log.
+- **Activity.** Its own page (Settings shows the last three): what happened on this device,
+  grouped by day, with repeated saves of one page folded into a single line with a count, the
+  page names (click to peek), which agent made a change, and filters for pages, tasks, files,
+  agents and security. It never records page text.
 
 ## How the vault is stored
 
