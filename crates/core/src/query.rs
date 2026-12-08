@@ -45,7 +45,7 @@ impl<'a> Kids<'a> {
     }
 }
 
-fn summary(k: &Kids, p: &Page) -> PageSummary {
+pub(crate) fn summary(k: &Kids, p: &Page) -> PageSummary {
     PageSummary {
         id: p.id.clone(),
         parent: p.parent.clone(),
@@ -174,54 +174,13 @@ pub struct Hit {
     pub score: u32,
 }
 
-/// Case-insensitive search over titles and bodies; every word must match somewhere.
+/// Pages for a search query (see `search` for the query language); a query that does not parse
+/// finds nothing.
 pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
-    let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
-    if words.is_empty() {
-        return vec![];
-    }
-    let k = Kids::of(st);
-    let mut hits: Vec<Hit> = Vec::new();
-    for p in st.pages.values().filter(|p| visible(st, p)) {
-        let title = p.title.to_lowercase();
-        let body = p.body.to_lowercase();
-        let mut score = 0;
-        let mut ok = true;
-        for w in &words {
-            if let Some(t) = w.strip_prefix('#') {
-                // `#tag` matches the page's tags (a prefix finds `#home` from `#ho`).
-                if !t.is_empty() && p.tags.iter().any(|x| x == t) {
-                    score += 25;
-                } else if !t.is_empty() && p.tags.iter().any(|x| x.starts_with(t)) {
-                    score += 15;
-                } else {
-                    ok = false;
-                    break;
-                }
-                continue;
-            }
-            if title.starts_with(w.as_str()) {
-                score += 30;
-            } else if title.contains(w.as_str()) {
-                score += 20;
-            } else if body.contains(w.as_str()) {
-                score += 1 + body.matches(w.as_str()).count().min(9) as u32;
-            } else {
-                ok = false;
-                break;
-            }
-        }
-        if ok {
-            let first = words.iter().find(|w| !w.starts_with('#')).cloned().unwrap_or_default();
-            hits.push(Hit { page: summary(&k, p), snippet: snippet(&p.body, &first), score });
-        }
-    }
-    hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.page.updated_at.cmp(&a.page.updated_at)));
-    hits.truncate(limit);
-    hits
+    crate::search::parse(q).map(|query| crate::search::pages(st, &query, limit)).unwrap_or_default()
 }
 
-fn snippet(body: &str, word: &str) -> String {
+pub(crate) fn snippet(body: &str, word: &str) -> String {
     // Markdoc tag lines (`{% callout %}`) are markup, not text worth showing.
     let text = |l: &&str| !l.trim().is_empty() && !l.trim_start().starts_with("{%");
     let line = body.lines().filter(text).find(|l| !word.is_empty() && l.to_lowercase().contains(word)).or_else(|| body.lines().find(text)).unwrap_or("");

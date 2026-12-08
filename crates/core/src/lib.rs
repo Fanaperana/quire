@@ -15,6 +15,7 @@ pub mod keyfile;
 pub mod model;
 pub mod query;
 pub mod recovery;
+pub mod search;
 pub mod store;
 pub mod tags;
 pub mod sync;

@@ -219,6 +219,12 @@ async fn search(st: State<'_, AppState>, q: String, limit: Option<usize>) -> Res
     read(&st, move |s| query::search(s, &q, limit.unwrap_or(30))).await
 }
 
+/// Search with filters (`tag:`, `due:`, ...): pages, or tasks for task queries.
+#[tauri::command]
+async fn search_query(st: State<'_, AppState>, q: String, limit: Option<usize>) -> Res<quire_core::search::Results> {
+    read(&st, move |s| quire_core::search::run(s, &q, limit.unwrap_or(30))).await
+}
+
 #[tauri::command]
 async fn recent(st: State<'_, AppState>, limit: Option<usize>) -> Res<Vec<PageSummary>> {
     read(&st, move |s| query::recent(s, limit.unwrap_or(12))).await
@@ -688,6 +694,7 @@ pub fn run() {
             page_get,
             page_links,
             search,
+            search_query,
             recent,
             trash,
             pages_brief,

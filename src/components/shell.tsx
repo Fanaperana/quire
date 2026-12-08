@@ -150,7 +150,7 @@ export interface PaletteCommand {
 const itemClass = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] data-[selected=true]:bg-hover [&_svg]:size-4 [&_svg]:shrink-0';
 const groupClass = '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11.5px] [&_[cmdk-group-heading]]:text-faint';
 
-export function CommandPalette({ open, setOpen, commands, results }: { open: boolean; setOpen(v: boolean): void; commands: PaletteCommand[]; results?: (q: string) => ReactNode }) {
+export function CommandPalette({ open, setOpen, commands, results }: { open: boolean; setOpen(v: boolean): void; commands: PaletteCommand[]; results?: (q: string, setQ: (v: string) => void) => ReactNode }) {
   const [q, setQ] = useState('');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -173,10 +173,10 @@ export function CommandPalette({ open, setOpen, commands, results }: { open: boo
         <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-[14%] z-50 w-[600px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover shadow-xl">
           <Dialog.Title className="sr-only">Search</Dialog.Title>
           <Command loop shouldFilter={false}>
-            <Command.Input value={q} onValueChange={setQ} autoFocus placeholder="Search, or type a command…" className="h-11 w-full border-b border-border bg-transparent px-3 text-[14px] outline-none placeholder:text-faint" />
+            <Command.Input value={q} onValueChange={setQ} autoFocus placeholder="Search, filter (tag:, due:, is:…), or type a command…" className="h-11 w-full border-b border-border bg-transparent px-3 text-[14px] outline-none placeholder:text-faint" />
             <Command.List className="max-h-[420px] overflow-auto p-1">
               <Command.Empty className="py-6 text-center text-[13px] text-muted-foreground">No results.</Command.Empty>
-              {results?.(q)}
+              {results?.(q, setQ)}
               {shown.length > 0 && <Command.Group heading="Commands" className={groupClass}>
                 {shown.map((c) => (
                   <Command.Item

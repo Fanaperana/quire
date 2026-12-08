@@ -283,6 +283,8 @@ export const api = {
   /** `to` null compares with the page as it is now. */
   historyDiff: (page: string, from: number, to: number | null) => invoke<Compare>('history_diff', { page, from, to }),
   search: (q: string, limit = 30) => invoke<Hit[]>('search', { q, limit }),
+  /** Search with filters: pages, or tasks for `is:task` / `due:` queries; `error` for a bad query. */
+  searchQuery: (q: string, limit = 30) => invoke<{ pages: Hit[]; tasks: { task: Task; score: number }[]; error: string | null }>('search_query', { q, limit }),
   recent: (limit = 12) => invoke<PageSummary[]>('recent', { limit }),
   trash: () => invoke<PageSummary[]>('trash'),
   tags: () => invoke<TagCount[]>('tags_list'),

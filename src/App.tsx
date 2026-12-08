@@ -1,13 +1,13 @@
-import { Command } from 'cmdk';
 import { CalendarDays, Hash, History, Tag, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
 import { PeekDrawer } from '@/components/peek-drawer';
-import { CommandPalette, NavItem, NavSection, Sidebar, WorkspaceHeader, paletteGroupClass, paletteItemClass, type PaletteCommand } from '@/components/shell';
+import { SearchResults } from '@/components/search-results';
+import { CommandPalette, NavItem, NavSection, Sidebar, WorkspaceHeader, type PaletteCommand } from '@/components/shell';
 import { Tip, tagTone, toneText } from '@/components/ui';
 import { useAllTags } from '@/components/tag-editor';
-import { api, type Hit, type VaultInfo } from '@/lib/api';
+import { api, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
 import { modKey, plural } from '@/lib/utils';
@@ -191,48 +191,8 @@ function Shell() {
         <Main />
       </main>
       <PeekDrawer />
-      <CommandPalette open={palette} setOpen={setPalette} commands={commands} results={(q) => <SearchResults q={q} close={() => setPalette(false)} />} />
+      <CommandPalette open={palette} setOpen={setPalette} commands={commands} results={(q, setQ) => <SearchResults q={q} setQ={setQ} close={() => setPalette(false)} />} />
     </div>
   );
 }
 
-function SearchResults({ q, close }: { q: string; close(): void }) {
-  const { go } = useApp();
-  const [hits, setHits] = useState<Hit[]>([]);
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => {
-      if (!q.trim()) {
-        void api.recent(6).then((r) => live && setHits(r.map((page) => ({ page, snippet: '', score: 0 }))), () => {});
-        return;
-      }
-      void api.search(q, 12).then((h) => live && setHits(h), () => {});
-    }, 80);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [q]);
-  if (!hits.length) return null;
-  return (
-    <Command.Group heading={q.trim() ? 'Pages' : 'Recent'} className={paletteGroupClass}>
-      {hits.map((h) => (
-        <Command.Item
-          key={h.page.id}
-          value={`page-${h.page.id}`}
-          onSelect={() => {
-            close();
-            go({ name: 'page', id: h.page.id });
-          }}
-          className={`${paletteItemClass} !h-auto min-h-8 py-1`}
-        >
-          <PageIcon icon={h.page.icon} kind={h.page.kind} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate">{h.page.title || 'Untitled'}</span>
-            {h.snippet && <span className="block truncate text-[11.5px] text-faint">{h.snippet}</span>}
-          </span>
-        </Command.Item>
-      ))}
-    </Command.Group>
-  );
-}

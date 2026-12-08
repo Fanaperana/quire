@@ -99,6 +99,9 @@ fn main() {
     time("search \"follow\" (matches every page)", 5, || query::search(&st, "follow", 30).len());
     time("search \"row\" (matches every row)", 5, || query::search(&st, "row", 30).len());
     time("search \"nothing-here\"", 5, || query::search(&st, "nothing-here", 30).len());
+    time("search fuzzy \"flwup\" (letters left out)", 5, || query::search(&st, "flwup", 30).len());
+    time("search \"tag:t1 is:page follow\"", 5, || query::search(&st, "tag:t1 is:page follow", 30).len());
+    time("search tasks \"tag:work due:<2026-12-15 itm\"", 5, || quire_core::search::run(&st, "tag:work due:<2026-12-15 itm", 30).tasks.len());
     time("all_tasks (Tasks + Calendar)", 5, || query::all_tasks(&st).len());
     time("tags::all", 5, || tags::all(&st).len());
     time("rows(db) one database", 5, || query::rows(&st, &dbs[0]).len());
