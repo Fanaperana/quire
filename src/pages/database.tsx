@@ -305,7 +305,7 @@ function TotalCell({ col, what, values, onPick }: { col: PropDef; what: Calc; va
   const options = calcsFor(col.kind);
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="group/calc flex h-8 min-w-0 items-center justify-end gap-1 border-l border-border px-3 outline-none hover:bg-hover" aria-label={`Total for ${col.name}`}>
+      <DropdownMenu.Trigger className="group/calc flex h-full min-w-0 items-center justify-end gap-1 border-l border-border px-3 outline-none hover:bg-hover" aria-label={`Total for ${col.name}`}>
         {what === 'none' ? (
           <span className="opacity-0 group-hover/calc:opacity-100">Calculate</span>
         ) : (

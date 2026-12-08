@@ -107,12 +107,13 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
   return (
     <div
       ref={box}
-      className="group/table my-1"
+      className="group/table relative my-1"
       onBlur={(e) => {
         if (!box.current?.contains(e.relatedTarget as Node | null)) flush();
       }}
     >
-      <div className="mb-1 flex h-7 items-center justify-end gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/table:opacity-100">
+      {/* Floats above the table's top edge on hover, so it takes no space in the page. */}
+      <div className="pointer-events-none absolute -top-7 right-7 z-10 flex h-7 items-center justify-end gap-1 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/table:pointer-events-auto group-hover/table:opacity-100">
         <Button variant="ghost" size="sm" className="h-6" onClick={() => void toDatabase()}>
           <Database /> Turn into database
         </Button>
