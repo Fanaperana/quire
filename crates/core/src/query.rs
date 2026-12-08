@@ -196,17 +196,21 @@ pub fn backlinks(st: &State, id: &str) -> Vec<PageSummary> {
     v
 }
 
-/// Every task in the vault: checklist items, plus database rows that have a status and a date.
+/// Every task in the vault: checklist items, plus database rows that have a date. A row is done
+/// when its status is the last option of the status column (Done, Published, ...).
 pub fn all_tasks(st: &State) -> Vec<Task> {
     let mut out = Vec::new();
     for p in st.pages.values().filter(|p| visible(st, p)) {
         out.extend(tasks::extract(&p.id, &p.title, &p.body));
         if let Some(db) = p.parent.as_deref().and_then(|d| st.pages.get(d)).filter(|d| d.kind == PageKind::Database) {
-            let status = db.schema.iter().find(|c| c.kind == PropKind::Status).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
-            let due = db.schema.iter().find(|c| c.kind == PropKind::Date).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
-            if let (Some(status), Some(due)) = (status, due) {
+            let status_col = db.schema.iter().find(|c| c.kind == PropKind::Status);
+            let status = status_col.and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
+            let date_col = db.schema.iter().find(|c| c.kind == PropKind::Date);
+            let due = date_col.and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
+            if let (Some(col), Some(due)) = (date_col, due) {
+                let done = status.is_some_and(|s| s.eq_ignore_ascii_case("done") || status_col.and_then(|c| c.options.last()).is_some_and(|o| o.name == s));
                 let prio = db.schema.iter().find(|c| c.name.eq_ignore_ascii_case("priority")).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str).map(str::to_lowercase);
-                out.push(Task { page: p.id.clone(), page_title: db.title.clone(), line: None, text: p.title.clone(), done: status.eq_ignore_ascii_case("done"), due: Some(due.chars().take(10).collect()), priority: prio, tags: vec![] });
+                out.push(Task { page: p.id.clone(), page_title: db.title.clone(), line: None, text: p.title.clone(), done, due: Some(due.chars().take(10).collect()), priority: prio, tags: vec![], date_prop: Some(col.id.clone()) });
             }
         }
     }

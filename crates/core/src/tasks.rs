@@ -16,6 +16,8 @@ pub struct Task {
     pub due: Option<String>,
     pub priority: Option<String>,
     pub tags: Vec<String>,
+    /// For a database row: the date column that holds `due` (to move it on the calendar).
+    pub date_prop: Option<String>,
 }
 
 /// `(indent, done, rest)` when the line is a checklist item.
@@ -78,7 +80,7 @@ pub fn extract(page: &str, title: &str, body: &str) -> Vec<Task> {
         }
         if let Some((_, done, text)) = parse_line(line) {
             let (due, priority, tags) = parse_meta(text);
-            out.push(Task { page: page.into(), page_title: title.into(), line: Some(i), text: text.into(), done, due, priority, tags });
+            out.push(Task { page: page.into(), page_title: title.into(), line: Some(i), text: text.into(), done, due, priority, tags, date_prop: None });
         }
     }
     out

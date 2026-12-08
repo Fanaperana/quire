@@ -125,9 +125,12 @@ struct Created {
 }
 
 #[tauri::command]
-async fn vault_create(st: State<'_, AppState>, path: String, name: String, passphrase: String) -> Res<Created> {
+async fn vault_create(st: State<'_, AppState>, path: String, name: String, passphrase: String, example: Option<bool>) -> Res<Created> {
     let (v, recovery_key) = blocking(move || Vault::create(&PathBuf::from(path), &name, &passphrase)).await?;
     seed_welcome(&v);
+    if example.unwrap_or(false) {
+        let _ = quire_core::examples::seed(&v);
+    }
     let info = open_session(&st, v)?;
     Ok(Created { info, recovery_key })
 }
@@ -213,6 +216,13 @@ fn tasks(st: State<AppState>) -> Res<Vec<Task>> {
 async fn apply(st: State<'_, AppState>, change: Change) -> Res<Value> {
     let v = st.vault()?;
     blocking(move || change::apply(&v, change)).await
+}
+
+/// Add the example workspace to the open vault. Returns its top page.
+#[tauri::command]
+async fn examples_seed(st: State<'_, AppState>) -> Res<String> {
+    let v = st.vault()?;
+    blocking(move || quire_core::examples::seed(&v)).await
 }
 
 #[tauri::command]
@@ -635,6 +645,7 @@ pub fn run() {
             tasks,
             apply,
             audit_list,
+            examples_seed,
             assets_add_paths,
             asset_add_bytes,
             assets_list,
