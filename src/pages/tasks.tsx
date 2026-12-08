@@ -2,6 +2,7 @@
 // date. Grouped by when they are due.
 import { CheckCircle2, ListTodo } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { plainText } from '@/components/editor/links';
 import { PageFrame } from '@/components/shell';
 import { Button, Empty, Input, Pill, SectionLabel, TagPill } from '@/components/ui';
 import { api, type Task } from '@/lib/api';
@@ -18,7 +19,7 @@ const PRIO_TONE = { high: 'red', medium: 'amber', low: 'gray' } as const;
 
 /** Task text without its `@date`, `!priority` and `#tags`. */
 export function taskLabel(text: string) {
-  return text.replace(/(^|\s)(@\d{4}-\d{2}-\d{2}|![a-z123]+|#[\p{L}\p{N}_/-]+)/gu, ' ').replace(/\s+/g, ' ').trim() || text;
+  return plainText(text.replace(/(^|\s)(@\d{4}-\d{2}-\d{2}|![a-z123]+|#[\p{L}\p{N}_/-]+)/gu, ' ')).replace(/\s+/g, ' ').trim() || text;
 }
 
 export function useTasks() {
