@@ -102,7 +102,7 @@ export function SettingsScreen() {
               <span className="flex-1">Lock when idle for</span>
               <Select
                 aria-label="Auto-lock"
-                className="w-40"
+                className="w-48"
                 value={settings?.auto_lock_minutes ?? 15}
                 disabled={!settings}
                 onChange={(e) => settings && void save({ ...settings, auto_lock_minutes: Number(e.target.value) })}
@@ -133,7 +133,7 @@ export function SettingsScreen() {
               <span className="flex-1">Theme</span>
               <Select
                 aria-label="Theme"
-                className="w-40"
+                className="w-48"
                 value={theme}
                 onChange={(e) => {
                   const t = e.target.value as Theme;

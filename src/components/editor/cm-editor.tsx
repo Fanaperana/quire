@@ -11,7 +11,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { EditorState, StateField, type Extension, type Range } from '@codemirror/state';
+import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, dropCursor, keymap, placeholder as cmPlaceholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -204,11 +204,13 @@ const META_RE = /(^|\s)(@\d{4}-\d{2}-\d{2}|![a-z123]+|#[\p{L}\p{N}_/-]+)/gu;
 
 function preview(view: EditorView): DecorationSet {
   const { state } = view;
+  // Markup shows only where the user is editing: on the cursor's lines, while focused.
+  const ranges = view.hasFocus ? state.selection.ranges : [];
   const active = new Set<number>();
-  for (const r of state.selection.ranges) {
+  for (const r of ranges) {
     for (let i = state.doc.lineAt(r.from).number; i <= state.doc.lineAt(r.to).number; i++) active.add(i);
   }
-  const touches = (from: number, to: number) => state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  const touches = (from: number, to: number) => ranges.some((r) => r.from <= to && r.to >= from);
   const out: Range<Decoration>[] = [];
   // Mark decorations (styling only) stay out of the overlap check below.
   const marks: Range<Decoration>[] = [];
@@ -321,7 +323,7 @@ const previewPlugin = ViewPlugin.fromClass(
       this.decorations = preview(view);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.viewportChanged || u.selectionSet) this.decorations = preview(u.view);
+      if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged) this.decorations = preview(u.view);
     }
   },
   { decorations: (v) => v.decorations },
@@ -329,8 +331,14 @@ const previewPlugin = ViewPlugin.fromClass(
 
 /* Markdoc blocks (they span lines, so they come from a state field) --- */
 
+const focusEffect = StateEffect.define<boolean>();
+const focusField = StateField.define<boolean>({
+  create: () => false,
+  update: (v, tr) => tr.effects.reduce((acc, e) => (e.is(focusEffect) ? e.value : acc), v),
+});
+
 function blockDecos(state: EditorState): DecorationSet {
-  const sel = state.selection.ranges;
+  const sel = state.field(focusField, false) ? state.selection.ranges : [];
   const out: Range<Decoration>[] = [];
   for (const b of findBlocks(state.doc.toString())) {
     if (sel.some((r) => r.from <= b.to && r.to >= b.from)) continue;
@@ -341,7 +349,7 @@ function blockDecos(state: EditorState): DecorationSet {
 
 const blockField = StateField.define<DecorationSet>({
   create: (s) => blockDecos(s),
-  update: (deco, tr) => (tr.docChanged || tr.selection ? blockDecos(tr.state) : deco),
+  update: (deco, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusEffect)) ? blockDecos(tr.state) : deco),
   provide: (f) => EditorView.decorations.from(f),
 });
 
@@ -538,7 +546,9 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       markdown({ base: markdownLanguage, codeLanguages: languages }),
       syntaxHighlighting(highlight),
       previewPlugin,
+      focusField,
       blockField,
+      EditorView.focusChangeEffect.of((_s, focusing) => focusEffect.of(focusing)),
       search({ top: true }),
       highlightSelectionMatches(),
       autocompletion({ override: [linkSource(ctx), slashSource(ctx)], icons: false, addToOptions: [optionIcon], activateOnTyping: true }),
