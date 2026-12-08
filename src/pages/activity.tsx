@@ -25,6 +25,7 @@ export const OPS: Record<string, string> = {
   'token.create': 'Created the agent token',
   'token.revoke': 'Revoked the agent token',
   'rows.update': 'Updated rows of',
+  'rows.import': 'Imported rows into',
   'tag.rename': 'Renamed the tag',
   'tag.remove': 'Removed the tag',
   'sync.run': 'Synced',

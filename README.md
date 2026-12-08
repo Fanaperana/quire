@@ -41,8 +41,19 @@ Notion's structure without giving the text to a cloud.
   empty, …) apply to every layout. Columns: rename, change type (existing values are converted;
   a text column turned into a select gets its values as options), edit a select or status
   column's options (rename updates every row, recolour, remove, add), insert left or right,
-  duplicate with values, move, hide, delete, and drag the header edge to resize. Each row is a page with its own properties and text, and rows
-  with a date also show in Tasks and the Calendar.
+  duplicate with values, move, hide, delete, and drag the header edge to resize. Each row is a page with its own properties and text. In a
+  database with a Status column, rows with a date also show in Tasks and the Calendar (a plain
+  table of dated records, such as imported orders, does not fill your task list). Tables show 50
+  rows per page by default (25, 50, 100, 250 or All), with first, previous, next and last page
+  buttons; the search box and filters work on every row, not only the current page.
+- **CSV import.** `/` → **Import CSV…** in a page makes a new inline database from a file; the
+  **Import** button in a database's toolbar adds a file's rows to it. A preview shows the first
+  rows. The separator (comma, semicolon, tab, pipe), a UTF-8 BOM and quoted cells are detected,
+  and each column's type is guessed (date, number, checkbox, URL, select, text); you can change
+  any type and pick the row-name column. Importing into an existing database maps each CSV column
+  to a column, the row name, or Skip (same names are matched for you); new select values become
+  options. Up to 50,000 rows per file; 1,200 rows import in one change. The file is read, not
+  stored.
 - **Simple tables.** A Markdown table (`/` → Simple table) shows as an editable grid: type in
   cells (saved as you type, about 300 ms after the last key), Enter and arrows move, insert or
   delete rows and columns, or **Turn into database** for typed columns. It stays plain Markdown.
