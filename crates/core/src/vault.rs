@@ -182,6 +182,11 @@ impl Vault {
         self.dek.derive("quire 2026 audit log")
     }
 
+    /// Key for hashing agent tokens, bound to this vault.
+    pub(crate) fn token_key(&self) -> Key {
+        self.dek.derive("quire 2026 agent tokens")
+    }
+
     /// Key for the sync state file (it lists file hashes).
     pub(crate) fn local_key(&self) -> Key {
         self.dek.derive("quire 2026 local state")

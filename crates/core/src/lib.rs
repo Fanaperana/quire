@@ -15,6 +15,7 @@ pub mod recovery;
 pub mod store;
 pub mod sync;
 pub mod tasks;
+pub mod tokens;
 pub mod vault;
 
 pub use error::{Error, Result};

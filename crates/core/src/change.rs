@@ -88,8 +88,13 @@ impl Change {
     }
 }
 
-/// Apply a change. Returns `{ "id": ... }` for changes that make an object.
+/// Apply a change made by the user. Returns `{ "id": ... }` for changes that make an object.
 pub fn apply(v: &Vault, change: Change) -> Result<Value> {
+    apply_as(v, None, change)
+}
+
+/// Apply a change for an agent (`by` = its token name, shown in the audit log).
+pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
     let name = change.name();
     let (target, out) = match change {
         Change::CreatePage { parent, kind, title, icon, body, props, schema } => {
@@ -220,7 +225,7 @@ pub fn apply(v: &Vault, change: Change) -> Result<Value> {
             (Some(id.clone()), json!({ "id": id }))
         }
     };
-    audit(v, name, target.as_deref())?;
+    audit_by(v, name, target.as_deref(), by)?;
     Ok(out)
 }
 
@@ -315,11 +320,18 @@ pub struct AuditEntry {
     pub at: String,
     pub op: String,
     pub target: Option<String>,
+    /// The agent token that made the change; `None` for the user.
+    #[serde(default)]
+    pub by: Option<String>,
 }
 
 /// Append one entry to `local/audit.qlog` (each line sealed; no page text).
 pub fn audit(v: &Vault, op: &str, target: Option<&str>) -> Result<()> {
-    let e = AuditEntry { at: crate::now(), op: op.into(), target: target.map(String::from) };
+    audit_by(v, op, target, None)
+}
+
+pub fn audit_by(v: &Vault, op: &str, target: Option<&str>, by: Option<&str>) -> Result<()> {
+    let e = AuditEntry { at: crate::now(), op: op.into(), target: target.map(String::from), by: by.map(String::from) };
     let sealed = crypto::seal_blob(&v.audit_key(), AUDIT_AAD, &serde_json::to_vec(&e)?);
     let dir = v.dir().join(LOCAL_DIR);
     std::fs::create_dir_all(&dir)?;
