@@ -95,6 +95,18 @@ pub enum Change {
     RemoveTag {
         name: String,
     },
+    /// Make a page's content that of one of its versions. The current state is saved as a
+    /// version first, so the newer content stays one click away (a branch in the graph).
+    RestoreVersion {
+        page: String,
+        version: u32,
+    },
+    /// Put a database and its rows back as they were at `at` (RFC 3339): columns and row content
+    /// from their versions, rows made later go to the trash, rows trashed later come back.
+    RestoreDatabase {
+        database: String,
+        at: String,
+    },
     AddAsset {
         name: String,
         mime: String,
@@ -129,6 +141,8 @@ impl Change {
             Change::ImportRows { .. } => "rows.import",
             Change::RenameTag { .. } => "tag.rename",
             Change::RemoveTag { .. } => "tag.remove",
+            Change::RestoreVersion { .. } => "page.restore_version",
+            Change::RestoreDatabase { .. } => "database.restore",
             Change::AddAsset { .. } => "asset.add",
         }
     }
@@ -151,13 +165,18 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             let order = next_order(v, parent.as_deref())?;
             let schema = if kind == PageKind::Database && schema.is_empty() { default_schema() } else { schema };
             let now = crate::now();
-            let page = Page { id: crate::new_id(), parent, kind, title: title.trim().to_string(), icon, body, props, schema, view: Value::Null, order, favorite: false, tags: vec![], created_at: now.clone(), updated_at: now, deleted_at: None, purged: false, rev: 1, device: v.device().to_string() };
+            let page = Page { id: crate::new_id(), parent, kind, title: title.trim().to_string(), icon, body, props, schema, view: Value::Null, order, favorite: false, tags: vec![], created_at: now.clone(), updated_at: now, content_at: None, deleted_at: None, purged: false, rev: 1, device: v.device().to_string() };
             let id = page.id.clone();
             save(v, Object::Page(page))?;
             (Some(id.clone()), json!({ "id": id }))
         }
         Change::UpdatePage { id, patch } => {
             let mut p = live_page(v, &id)?;
+            // View, favorite and order are not content: they make no version.
+            let content = patch.title.is_some() || patch.icon.is_some() || patch.body.is_some() || patch.props.is_some() || patch.schema.is_some() || patch.tags.is_some();
+            if content {
+                keep_version(v, &p, by)?;
+            }
             if let Some(t) = patch.title {
                 p.title = t.trim().to_string();
             }
@@ -189,7 +208,11 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             if let Some(t) = patch.tags {
                 p.tags = crate::tags::normalize_all(&t)?;
             }
-            touch(v, &mut p);
+            if content {
+                touch_content(v, &mut p);
+            } else {
+                touch(v, &mut p);
+            }
             save(v, Object::Page(p))?;
             (Some(id), Value::Null)
         }
@@ -253,22 +276,25 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
                 touch(v, &mut t);
                 save(v, Object::Page(t))?;
                 purge_assets_of(v, pid)?;
+                v.history.erase(pid)?;
             }
             (Some(id), json!({ "purged": ids.len() }))
         }
         Change::SetTask { page: pid, line, done, text } => {
             let mut p = live_page(v, &pid)?;
             let line = crate::tasks::locate(&p.body, line, text.as_deref())?;
+            keep_version(v, &p, by)?;
             p.body = crate::tasks::set_done(&p.body, line, done)?;
-            touch(v, &mut p);
+            touch_content(v, &mut p);
             save(v, Object::Page(p))?;
             (Some(pid), Value::Null)
         }
         Change::SetTaskDue { page: pid, line, due, text } => {
             let mut p = live_page(v, &pid)?;
             let line = crate::tasks::locate(&p.body, line, text.as_deref())?;
+            keep_version(v, &p, by)?;
             p.body = crate::tasks::set_due(&p.body, line, due.as_deref())?;
-            touch(v, &mut p);
+            touch_content(v, &mut p);
             save(v, Object::Page(p))?;
             (Some(pid), Value::Null)
         }
@@ -286,6 +312,7 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
                 }
                 pages.push(p);
             }
+            keep_versions(v, &pages, by, None)?;
             let mut changed = Vec::new();
             for mut p in pages {
                 let Some(values) = rows.get(&p.id) else { continue };
@@ -296,7 +323,7 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
                         p.props.insert(k.clone(), val.clone());
                     }
                 }
-                touch(v, &mut p);
+                touch_content(v, &mut p);
                 changed.push(Object::Page(p));
             }
             let n = changed.len();
@@ -322,13 +349,23 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
         Change::RenameTag { from, to } => {
             let from = crate::tags::normalize(&from)?;
             let to = crate::tags::normalize(&to)?;
-            let n = retag(v, &from, Some(&to))?;
+            let n = retag(v, &from, Some(&to), by)?;
             (Some(from), json!({ "pages": n }))
         }
         Change::RemoveTag { name } => {
             let name = crate::tags::normalize(&name)?;
-            let n = retag(v, &name, None)?;
+            let n = retag(v, &name, None, by)?;
             (Some(name), json!({ "pages": n }))
+        }
+        Change::RestoreVersion { page: pid, version } => {
+            let mut p = live_page(v, &pid)?;
+            let snap = v.history.snapshot(&pid, version)?;
+            restore_to(v, &mut p, &snap, version)?;
+            (Some(pid), Value::Null)
+        }
+        Change::RestoreDatabase { database, at } => {
+            let n = restore_database(v, &database, &at)?;
+            (Some(database), json!({ "rows": n }))
         }
         Change::AddAsset { name, mime, page: pg, bytes } => {
             if let Some(p) = &pg {
@@ -346,9 +383,121 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
     Ok(out)
 }
 
+/// Save the state before a change as a version, when the history rules say so.
+fn keep_version(v: &Vault, old: &Page, by: Option<&str>) -> Result<()> {
+    if let Some(plan) = v.history.plan(old, by, None)? {
+        plan.write()?;
+        v.history.commit(plan)?;
+    }
+    v.history.note_author(&old.id, by)
+}
+
+/// `keep_version` for many pages (column edits, tag renames, database restores): the files are
+/// written in parallel, like `save_many`.
+fn keep_versions(v: &Vault, pages: &[Page], by: Option<&str>, force: Option<crate::history::Reason>) -> Result<()> {
+    let mut plans = Vec::new();
+    for p in pages {
+        if let Some(plan) = v.history.plan(p, by, force.clone())? {
+            plans.push(plan);
+        }
+    }
+    // Every snapshot first, then the indexes: an index never lists a version whose file is missing.
+    let snaps: Vec<&crate::history::Pending> = plans.iter().flat_map(|p| p.snaps.iter()).collect();
+    par_write(&snaps)?;
+    par_write(&plans.iter().map(|p| &p.index).collect::<Vec<_>>())?;
+    for plan in plans {
+        v.history.commit(plan)?;
+    }
+    pages.iter().try_for_each(|p| v.history.note_author(&p.id, by))
+}
+
+fn par_write(files: &[&crate::history::Pending]) -> Result<()> {
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+    let chunk = files.len().div_ceil(workers).max(1);
+    std::thread::scope(|s| {
+        let hs: Vec<_> = files.chunks(chunk).map(|part| s.spawn(move || part.iter().try_for_each(|f| f.write()))).collect();
+        hs.into_iter().try_for_each(|h| h.join().unwrap_or_else(|_| Err(Error::Corrupt("a write thread stopped".into()))))
+    })
+}
+
+/// Give `p` the content of `snap` (version `version`): the current state is saved first, and the
+/// page then grows from that version.
+fn restore_to(v: &Vault, p: &mut Page, snap: &crate::history::Snapshot, version: u32) -> Result<()> {
+    if let Some(plan) = v.history.plan(p, None, Some(crate::history::Reason::BeforeRestore))? {
+        plan.write()?;
+        v.history.commit(plan)?;
+    }
+    let head = v.history.set_head(&p.id, version)?;
+    snap.apply_to(p);
+    if !p.tags.is_empty() {
+        p.tags = crate::tags::normalize_all(&p.tags)?;
+    }
+    touch_content(v, p);
+    save(v, Object::Page(p.clone()))?;
+    head.write()?;
+    v.history.commit(head)?;
+    v.history.note_author(&p.id, None)
+}
+
+/// The version of a page whose state held at time `t` (seconds): the newest one reached by then.
+fn version_at(v: &Vault, page: &str, t: i64) -> Result<Option<u32>> {
+    let idx = v.history.index(page)?;
+    Ok(idx.versions.iter().filter_map(|m| crate::epoch(&m.at).filter(|a| *a <= t).map(|a| (a, m.id))).max().map(|(_, id)| id))
+}
+
+/// See `Change::RestoreDatabase`. Returns how many rows changed.
+fn restore_database(v: &Vault, database: &str, at: &str) -> Result<usize> {
+    let t = crate::epoch(at).ok_or_else(|| Error::Invalid(format!("{at} is not a time")))?;
+    if t > crate::now_dt().unix_timestamp() {
+        return Err(Error::Invalid("that time is in the future".into()));
+    }
+    let db = live_page(v, database)?;
+    if db.kind != PageKind::Database {
+        return Err(Error::Invalid("that page is not a database".into()));
+    }
+    let after = |s: &str| crate::epoch(s).is_some_and(|x| x > t);
+    let mut pages = vec![db];
+    pages.extend(v.state()?.pages.values().filter(|p| p.parent.as_deref() == Some(database) && !p.purged).cloned());
+    let mut n = 0;
+    for mut p in pages {
+        let is_db = p.id == database;
+        if !is_db && after(&p.created_at) {
+            // Made after that time: to the trash (restorable from there).
+            if p.deleted_at.is_none() {
+                p.deleted_at = Some(crate::now());
+                touch(v, &mut p);
+                save(v, Object::Page(p))?;
+                n += 1;
+            }
+            continue;
+        }
+        let mut changed = false;
+        if p.deleted_at.as_deref().is_some_and(after) {
+            p.deleted_at = None;
+            changed = true;
+        }
+        // Content time, not `updated_at`: a trash or a star after t did not change the content.
+        if after(crate::history::content_time(&p))
+            && let Some(ver) = version_at(v, &p.id, t)?
+        {
+            let snap = v.history.snapshot(&p.id, ver)?;
+            restore_to(v, &mut p, &snap, ver)?;
+            n += usize::from(!is_db);
+            continue;
+        }
+        if changed {
+            touch(v, &mut p);
+            save(v, Object::Page(p))?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// Replace (or drop) one tag on every live page that has it. Returns how many pages changed.
-fn retag(v: &Vault, from: &str, to: Option<&str>) -> Result<usize> {
+fn retag(v: &Vault, from: &str, to: Option<&str>, by: Option<&str>) -> Result<usize> {
     let pages: Vec<Page> = v.state()?.pages.values().filter(|p| !p.purged && p.tags.iter().any(|t| t == from)).cloned().collect();
+    keep_versions(v, &pages, by, None)?;
     for mut p in pages.clone() {
         let mut tags: Vec<String> = Vec::new();
         for t in &p.tags {
@@ -360,7 +509,7 @@ fn retag(v: &Vault, from: &str, to: Option<&str>) -> Result<usize> {
             }
         }
         p.tags = tags;
-        touch(v, &mut p);
+        touch_content(v, &mut p);
         save(v, Object::Page(p))?;
     }
     Ok(pages.len())
@@ -387,6 +536,12 @@ fn purge_assets_of(v: &Vault, page_id: &str) -> Result<()> {
         save(v, Object::Asset(t))?;
     }
     Ok(())
+}
+
+/// `touch` for a change of content: version history goes by this time.
+fn touch_content(v: &Vault, p: &mut Page) {
+    touch(v, p);
+    p.content_at = Some(p.updated_at.clone());
 }
 
 fn touch(v: &Vault, p: &mut Page) {

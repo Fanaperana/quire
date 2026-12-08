@@ -10,6 +10,7 @@ pub mod crypto;
 pub mod csv_import;
 pub mod error;
 pub mod examples;
+pub mod history;
 pub mod keyfile;
 pub mod model;
 pub mod query;
@@ -28,7 +29,20 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 /// Current UTC time, RFC 3339.
 pub fn now() -> String {
-    OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default()
+    now_dt().format(&Rfc3339).unwrap_or_default()
+}
+
+/// Current UTC time. Tests can move it forward on their thread (`test_clock::advance`).
+pub(crate) fn now_dt() -> OffsetDateTime {
+    #[cfg(test)]
+    return OffsetDateTime::now_utc() + time::Duration::seconds(test_clock::SHIFT.with(|s| s.get()));
+    #[cfg(not(test))]
+    OffsetDateTime::now_utc()
+}
+
+/// Seconds since the Unix epoch for an RFC 3339 time (`None` when it does not parse).
+pub(crate) fn epoch(t: &str) -> Option<i64> {
+    OffsetDateTime::parse(t, &Rfc3339).ok().map(OffsetDateTime::unix_timestamp)
 }
 
 /// Today's local date as `YYYY-MM-DD` (UTC if the offset is unknown).
@@ -38,4 +52,18 @@ pub fn today() -> String {
 
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
+}
+
+#[cfg(test)]
+pub(crate) mod test_clock {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub static SHIFT: Cell<i64> = const { Cell::new(0) };
+    }
+
+    /// Move this thread's clock forward.
+    pub fn advance(secs: i64) {
+        SHIFT.with(|s| s.set(s.get() + secs));
+    }
 }

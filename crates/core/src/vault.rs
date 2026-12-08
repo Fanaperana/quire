@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::blobs::BlobStore;
 use crate::crypto::{self, KdfParams, Key};
 use crate::error::{Error, Result};
+use crate::history::HistoryStore;
 use crate::keyfile::{self, KeyFile};
 use crate::model::{Asset, Object, Page};
 use crate::store::ObjectStore;
@@ -50,6 +51,7 @@ pub struct Vault {
     dek: Key,
     pub objects: ObjectStore,
     pub blobs: BlobStore,
+    pub history: HistoryStore,
     device: String,
     state: RwLock<State>,
     warnings: Mutex<Vec<String>>,
@@ -115,8 +117,9 @@ impl Vault {
     fn open_with_dek(dir: &Path, keyfile: KeyFile, dek: Key) -> Result<Vault> {
         let objects = ObjectStore::new(dir, &dek);
         let blobs = BlobStore::new(dir, &dek);
+        let history = HistoryStore::new(dir, &dek);
         let device = device_id(dir)?;
-        let vault = Vault { dir: dir.to_path_buf(), keyfile: Mutex::new(keyfile), dek, objects, blobs, device, state: RwLock::new(State::default()), warnings: Mutex::new(Vec::new()), writer: Mutex::new(()) };
+        let vault = Vault { dir: dir.to_path_buf(), keyfile: Mutex::new(keyfile), dek, objects, blobs, history, device, state: RwLock::new(State::default()), warnings: Mutex::new(Vec::new()), writer: Mutex::new(()) };
         vault.reload()?;
         Ok(vault)
     }

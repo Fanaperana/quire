@@ -99,6 +99,37 @@ export interface PageView {
   database: Page | null;
 }
 
+export type VersionReason = { kind: 'session' } | { kind: 'before_agent'; agent: string } | { kind: 'before_restore' };
+
+/** One saved version of a page; `parent` is the version it grew from. */
+export interface VersionMeta {
+  id: number;
+  parent: number | null;
+  /** When the page reached this state. */
+  at: string;
+  saved_at: string;
+  reason: VersionReason;
+  title: string;
+  chars: number;
+}
+
+export interface HistoryView {
+  versions: VersionMeta[];
+  /** The version the current state grew from. */
+  head: number | null;
+  current_at: string;
+}
+
+export interface DiffLine {
+  op: '=' | '-' | '+' | '…';
+  text: string;
+}
+
+export interface Compare {
+  titles: [string, string];
+  lines: DiffLine[];
+}
+
 /** Backlinks and sub-pages: fetched after the page, so its text shows first. */
 export interface PageLinks {
   backlinks: PageSummary[];
@@ -223,6 +254,8 @@ export type Change =
   | { op: 'trash_page'; id: string }
   | { op: 'restore_page'; id: string }
   | { op: 'purge_page'; id: string }
+  | { op: 'restore_version'; page: string; version: number }
+  | { op: 'restore_database'; database: string; at: string }
   | { op: 'set_task'; page: string; line: number; done: boolean; text?: string }
   | { op: 'set_task_due'; page: string; line: number; due: string | null; text?: string }
   | { op: 'update_rows'; database: string; rows: Record<string, Record<string, PropValue>> }
@@ -246,6 +279,9 @@ export const api = {
   tree: () => invoke<PageSummary[]>('tree'),
   page: (id: string) => invoke<PageView>('page_get', { id }),
   links: (id: string) => invoke<PageLinks>('page_links', { id }),
+  history: (page: string) => invoke<HistoryView>('history_list', { page }),
+  /** `to` null compares with the page as it is now. */
+  historyDiff: (page: string, from: number, to: number | null) => invoke<Compare>('history_diff', { page, from, to }),
   search: (q: string, limit = 30) => invoke<Hit[]>('search', { q, limit }),
   recent: (limit = 12) => invoke<PageSummary[]>('recent', { limit }),
   trash: () => invoke<PageSummary[]>('trash'),

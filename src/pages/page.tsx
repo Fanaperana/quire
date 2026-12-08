@@ -2,7 +2,7 @@
 // sub-pages, attachments and backlinks. A database page shows the database view instead.
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { PageContextMenu } from '@/components/page-menu';
-import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, FileText, ImagePlus, Link2, Maximize2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, FileText, History, ImagePlus, Link2, Maximize2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AssetViewer, formatBytes } from '@/components/asset-viewer';
@@ -15,6 +15,7 @@ import { InlineDatabases } from '@/components/inline-database';
 import { FloatingPreview, PageHover } from '@/components/page-preview';
 import { PropEditor, PropRow } from '@/components/props';
 import { Button, Empty, SectionLabel, Tip } from '@/components/ui';
+import { HistoryDialog } from '@/components/history-dialog';
 import { api, type AssetInfo, type Page, type PageSummary, type PageLinks, type PageView, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
@@ -95,6 +96,7 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
   const peek = mode === 'peek';
   const root = useRef<HTMLDivElement>(null);
   const [allLinks, setAllLinks] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [hover, setHover] = useState<{ id: string; rect: DOMRect } | null>(null);
   const hideTimer = useRef<number | null>(null);
   /** Open a page linked from this one: in the side peek, or full page with Ctrl/⌘. */
@@ -164,6 +166,11 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
       editor.current?.setValue(page.body);
     }
   }, [page.body]);
+
+  // The same for the title (a restore, an agent): unless a title edit is still waiting to save.
+  useEffect(() => {
+    if (pending.current.title === undefined) setTitle(page.title);
+  }, [page.title]);
 
   const loadAssets = useCallback(() => void api.assets(page.id).then(setAssets, () => {}), [page.id]);
   useEffect(loadAssets, [loadAssets]);
@@ -287,7 +294,16 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
               <Star className={cn(page.favorite && 'fill-amber text-amber')} />
             </Button>
           </Tip>
-          <PageMenu page={page} peek={peek} onAttach={() => void attach()} />
+          <PageMenu
+            page={page}
+            peek={peek}
+            onAttach={() => void attach()}
+            onHistory={() => {
+              // Save typing first: a restore must not be overwritten by an edit still waiting.
+              void flush().then(() => setHistoryOpen(true));
+            }}
+          />
+          <HistoryDialog page={page} open={historyOpen} onOpenChange={setHistoryOpen} />
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -438,7 +454,7 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
   );
 }
 
-function PageMenu({ page, peek, onAttach }: { page: Page; peek: boolean; onAttach(): void }) {
+function PageMenu({ page, peek, onAttach, onHistory }: { page: Page; peek: boolean; onAttach(): void; onHistory(): void }) {
   const { change, go, openPeek, closePeek } = useApp();
   const item = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
   return (
@@ -464,6 +480,9 @@ function PageMenu({ page, peek, onAttach }: { page: Page; peek: boolean; onAttac
             }
           >
             <Copy /> Duplicate
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={item} onSelect={onHistory}>
+            <History /> Version history…
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => void change({ op: 'trash_page', id: page.id }, 'Moved to trash').then(() => (peek ? closePeek() : go(page.parent ? { name: 'page', id: page.parent } : { name: 'home' })))}>

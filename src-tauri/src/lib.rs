@@ -3,6 +3,7 @@
 //! idle, and syncs in the background when a remote is set.
 
 mod csv_cmds;
+mod history_cmds;
 mod protocol;
 mod settings;
 
@@ -691,6 +692,8 @@ pub fn run() {
             trash,
             pages_brief,
             csv_cmds::csv_preview,
+            history_cmds::history_list,
+            history_cmds::history_diff,
             csv_cmds::csv_import_new,
             csv_cmds::csv_import_into,
             tags_list,

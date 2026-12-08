@@ -74,6 +74,10 @@ pub struct Page {
     pub tags: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// When the content (title, icon, text, properties, columns, tags) last changed; `None` on
+    /// pages saved before this field, where `updated_at` stands in. Version history uses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_at: Option<String>,
     #[serde(default)]
     pub deleted_at: Option<String>,
     /// Deleted for good: a tombstone with no content, kept so the deletion syncs.
