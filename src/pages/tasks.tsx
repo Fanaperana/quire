@@ -37,6 +37,20 @@ export function useTasks() {
   return tasks;
 }
 
+/** Open tasks, counted in the core: the sidebar needs the number, not the list. */
+export function useOpenTaskCount() {
+  const { version } = useApp();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void api.openTaskCount().then((c) => live && setN(c), () => {});
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return n;
+}
+
 const addDays = (n: number) => {
   const d = new Date();
   d.setDate(d.getDate() + n);

@@ -286,7 +286,7 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
                 }
                 pages.push(p);
             }
-            let mut n = 0;
+            let mut changed = Vec::new();
             for mut p in pages {
                 let Some(values) = rows.get(&p.id) else { continue };
                 for (k, val) in values {
@@ -297,9 +297,10 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
                     }
                 }
                 touch(v, &mut p);
-                save(v, Object::Page(p))?;
-                n += 1;
+                changed.push(Object::Page(p));
             }
+            let n = changed.len();
+            save_many(v, changed)?;
             (Some(database), json!({ "rows": n }))
         }
         Change::ImportRows { database, rows } => {
@@ -310,11 +311,12 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             let mut order = next_order(v, Some(&database))?;
             let now = crate::now();
             let n = rows.len();
+            let mut pages = Vec::with_capacity(n);
             for r in rows {
-                let page = Page { id: crate::new_id(), parent: Some(database.clone()), title: r.title.trim().to_string(), props: r.props.into_iter().filter(|(_, val)| !val.is_null()).collect(), order, created_at: now.clone(), updated_at: now.clone(), rev: 1, device: v.device().to_string(), ..Default::default() };
+                pages.push(Object::Page(Page { id: crate::new_id(), parent: Some(database.clone()), title: r.title.trim().to_string(), props: r.props.into_iter().filter(|(_, val)| !val.is_null()).collect(), order, created_at: now.clone(), updated_at: now.clone(), rev: 1, device: v.device().to_string(), ..Default::default() }));
                 order += 1.0;
-                save(v, Object::Page(page))?;
             }
+            save_many(v, pages)?;
             (Some(database), json!({ "rows": n }))
         }
         Change::RenameTag { from, to } => {
@@ -397,6 +399,44 @@ fn save(v: &Vault, obj: Object) -> Result<()> {
     v.objects.put(&obj)?;
     v.state_mut()?.insert(obj);
     Ok(())
+}
+
+/// Save many objects at once (imports, column edits). Each file is still flushed before its
+/// rename; the flushes run on several threads, since one at a time made a 2,000-row change wait
+/// about 5 s on the disk. Objects that were written reach the index even when another fails.
+fn save_many(v: &Vault, objs: Vec<Object>) -> Result<()> {
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+    let chunk = objs.len().div_ceil(workers).max(1);
+    // Each chunk reports how many of its objects reached the disk (a prefix) and its error.
+    let done: Vec<(usize, Option<Error>)> = std::thread::scope(|s| {
+        let hs: Vec<_> = objs
+            .chunks(chunk)
+            .map(|part| {
+                s.spawn(move || {
+                    for (i, o) in part.iter().enumerate() {
+                        if let Err(e) = v.objects.put(o) {
+                            return (i, Some(e));
+                        }
+                    }
+                    (part.len(), None)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| (0, Some(Error::Corrupt("a write thread stopped".into()))))).collect()
+    });
+    let mut st = v.state_mut()?;
+    let mut failed = None;
+    let mut objs = objs.into_iter();
+    for (written, err) in done {
+        // The index takes exactly the objects whose files were written.
+        for (i, o) in objs.by_ref().take(chunk).enumerate() {
+            if i < written {
+                st.insert(o);
+            }
+        }
+        failed = failed.or(err);
+    }
+    failed.map_or(Ok(()), Err)
 }
 
 fn page(v: &Vault, id: &str) -> Result<Page> {

@@ -1,5 +1,7 @@
 //! Reads over the in-memory index: the page tree, search, backlinks, tasks, recent pages.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -23,7 +25,27 @@ pub struct PageSummary {
     pub tags: Vec<String>,
 }
 
-fn summary(st: &State, p: &Page) -> PageSummary {
+/// Visible child counts by parent id. Built once per read: counting per summary made every
+/// list read scan the vault once per item (0.13 s for the sidebar at 12,000 pages).
+pub struct Kids<'a>(HashMap<&'a str, usize>);
+
+impl<'a> Kids<'a> {
+    pub fn of(st: &'a State) -> Self {
+        let mut m: HashMap<&str, usize> = HashMap::new();
+        for p in st.pages.values().filter(|p| visible(st, p)) {
+            if let Some(par) = p.parent.as_deref() {
+                *m.entry(par).or_default() += 1;
+            }
+        }
+        Kids(m)
+    }
+
+    fn count(&self, id: &str) -> usize {
+        self.0.get(id).copied().unwrap_or(0)
+    }
+}
+
+fn summary(k: &Kids, p: &Page) -> PageSummary {
     PageSummary {
         id: p.id.clone(),
         parent: p.parent.clone(),
@@ -35,7 +57,7 @@ fn summary(st: &State, p: &Page) -> PageSummary {
         updated_at: p.updated_at.clone(),
         created_at: p.created_at.clone(),
         deleted_at: p.deleted_at.clone(),
-        children: st.pages.values().filter(|c| c.parent.as_deref() == Some(p.id.as_str()) && visible(st, c)).count(),
+        children: k.count(&p.id),
         tags: p.tags.clone(),
     }
 }
@@ -60,7 +82,8 @@ fn is_db_row(st: &State, p: &Page) -> bool {
 
 /// The sidebar tree: every visible page that is not a database row.
 pub fn tree(st: &State) -> Vec<PageSummary> {
-    let mut v: Vec<PageSummary> = st.pages.values().filter(|p| visible(st, p) && !is_db_row(st, p)).map(|p| summary(st, p)).collect();
+    let k = Kids::of(st);
+    let mut v: Vec<PageSummary> = st.pages.values().filter(|p| visible(st, p) && !is_db_row(st, p)).map(|p| summary(&k, p)).collect();
     v.sort_by(|a, b| a.order.total_cmp(&b.order).then_with(|| a.title.cmp(&b.title)));
     v
 }
@@ -72,17 +95,37 @@ pub fn rows(st: &State, db: &str) -> Vec<Page> {
     v
 }
 
+/// The visible sub-pages of a page that are not database rows, in order.
+pub fn children(st: &State, id: &str) -> Vec<PageSummary> {
+    if st.pages.get(id).is_some_and(|p| p.kind == PageKind::Database) {
+        return vec![];
+    }
+    let k = Kids::of(st);
+    let mut v: Vec<PageSummary> = st.pages.values().filter(|p| p.parent.as_deref() == Some(id) && visible(st, p)).map(|p| summary(&k, p)).collect();
+    v.sort_by(|a, b| a.order.total_cmp(&b.order).then_with(|| a.title.cmp(&b.title)));
+    v
+}
+
 /// Ids of a page and every page below it.
 pub fn subtree(st: &State, id: &str) -> Vec<String> {
     if !st.pages.contains_key(id) {
         return vec![];
     }
+    let mut by_parent: HashMap<&str, Vec<&str>> = HashMap::new();
+    for p in st.pages.values().filter(|p| !p.purged) {
+        if let Some(par) = p.parent.as_deref() {
+            by_parent.entry(par).or_default().push(p.id.as_str());
+        }
+    }
+    let mut seen = std::collections::HashSet::from([id]);
     let mut out = vec![id.to_string()];
     let mut i = 0;
     while i < out.len() {
-        let cur = out[i].clone();
-        let kids: Vec<String> = st.pages.values().filter(|p| p.parent.as_deref() == Some(cur.as_str()) && !p.purged && !out.contains(&p.id)).map(|p| p.id.clone()).collect();
-        out.extend(kids);
+        for c in by_parent.get(out[i].as_str()).into_iter().flatten() {
+            if seen.insert(c) {
+                out.push((*c).to_string());
+            }
+        }
         i += 1;
     }
     out
@@ -90,13 +133,14 @@ pub fn subtree(st: &State, id: &str) -> Vec<String> {
 
 /// The chain from the top level down to the page, for breadcrumbs.
 pub fn path(st: &State, id: &str) -> Vec<PageSummary> {
+    let k = Kids::of(st);
     let mut out = Vec::new();
     let mut cur = st.pages.get(id);
     while let Some(p) = cur {
         if out.len() > 256 {
             break;
         }
-        out.push(summary(st, p));
+        out.push(summary(&k, p));
         cur = p.parent.as_deref().and_then(|x| st.pages.get(x));
     }
     out.reverse();
@@ -105,11 +149,13 @@ pub fn path(st: &State, id: &str) -> Vec<PageSummary> {
 
 /// Summaries of the given pages (rows and trashed pages too; purged ones are left out).
 pub fn summaries(st: &State, ids: &[String]) -> Vec<PageSummary> {
-    ids.iter().filter_map(|id| st.pages.get(id)).filter(|p| !p.purged).map(|p| summary(st, p)).collect()
+    let k = Kids::of(st);
+    ids.iter().filter_map(|id| st.pages.get(id)).filter(|p| !p.purged).map(|p| summary(&k, p)).collect()
 }
 
 pub fn trash(st: &State) -> Vec<PageSummary> {
-    let mut v: Vec<PageSummary> = st.pages.values().filter(|p| p.deleted_at.is_some() && !p.purged).map(|p| summary(st, p)).collect();
+    let k = Kids::of(st);
+    let mut v: Vec<PageSummary> = st.pages.values().filter(|p| p.deleted_at.is_some() && !p.purged).map(|p| summary(&k, p)).collect();
     v.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
     v
 }
@@ -117,7 +163,8 @@ pub fn trash(st: &State) -> Vec<PageSummary> {
 pub fn recent(st: &State, n: usize) -> Vec<PageSummary> {
     let mut v: Vec<&Page> = st.pages.values().filter(|p| visible(st, p)).collect();
     v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    v.into_iter().take(n).map(|p| summary(st, p)).collect()
+    let k = Kids::of(st);
+    v.into_iter().take(n).map(|p| summary(&k, p)).collect()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -133,6 +180,7 @@ pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
     if words.is_empty() {
         return vec![];
     }
+    let k = Kids::of(st);
     let mut hits: Vec<Hit> = Vec::new();
     for p in st.pages.values().filter(|p| visible(st, p)) {
         let title = p.title.to_lowercase();
@@ -165,7 +213,7 @@ pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
         }
         if ok {
             let first = words.iter().find(|w| !w.starts_with('#')).cloned().unwrap_or_default();
-            hits.push(Hit { page: summary(st, p), snippet: snippet(&p.body, &first), score });
+            hits.push(Hit { page: summary(&k, p), snippet: snippet(&p.body, &first), score });
         }
     }
     hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.page.updated_at.cmp(&a.page.updated_at)));
@@ -207,7 +255,8 @@ fn plain_links(s: &str) -> String {
 pub fn with_tags(st: &State, tags: &[String]) -> Vec<PageSummary> {
     let mut v: Vec<&Page> = st.pages.values().filter(|p| visible(st, p) && tags.iter().all(|t| p.tags.contains(t))).collect();
     v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    v.into_iter().map(|p| summary(st, p)).collect()
+    let k = Kids::of(st);
+    v.into_iter().map(|p| summary(&k, p)).collect()
 }
 
 /// Pages that link to `id` with `[[page:id…]]` or `[[Title]]`.
@@ -215,11 +264,12 @@ pub fn backlinks(st: &State, id: &str) -> Vec<PageSummary> {
     let Some(target) = st.pages.get(id) else { return vec![] };
     let by_id = format!("[[page:{id}");
     let by_title = format!("[[{}]]", target.title);
+    let k = Kids::of(st);
     let mut v: Vec<PageSummary> = st
         .pages
         .values()
         .filter(|p| p.id != id && visible(st, p) && (p.body.contains(&by_id) || (!target.title.is_empty() && p.body.contains(&by_title))))
-        .map(|p| summary(st, p))
+        .map(|p| summary(&k, p))
         .collect();
     v.sort_by(|a, b| a.title.cmp(&b.title));
     v

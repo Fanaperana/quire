@@ -16,7 +16,7 @@ import { HomeScreen } from '@/pages/home';
 import { LockScreen } from '@/pages/lock';
 import { PageScreen } from '@/pages/page';
 import { SettingsScreen } from '@/pages/settings';
-import { TasksScreen, useTasks } from '@/pages/tasks';
+import { TasksScreen, useOpenTaskCount } from '@/pages/tasks';
 import { TagsScreen } from '@/pages/tags';
 import { TrashScreen } from '@/pages/trash';
 
@@ -58,9 +58,8 @@ function Main() {
 function Shell() {
   const { info, tree, route, go, back, newPage, lock, refresh } = useApp();
   const [palette, setPalette] = useState(false);
-  const tasks = useTasks();
+  const open = useOpenTaskCount();
   const tags = useAllTags();
-  const open = (tasks ?? []).filter((t) => !t.done).length;
   const favorites = tree.filter((p) => p.favorite);
 
   useEffect(() => {

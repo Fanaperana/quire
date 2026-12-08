@@ -69,6 +69,13 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> quire_core::
     tauri::async_runtime::spawn_blocking(f).await.map_err(e)?.map_err(e)
 }
 
+/// A read over the page index, off the main thread. Commands without `async` run on the main
+/// thread, so a slow read there froze the window.
+pub(crate) async fn read<T: Send + 'static>(st: &AppState, f: impl FnOnce(&quire_core::vault::State) -> T + Send + 'static) -> Res<T> {
+    let v = st.vault()?;
+    blocking(move || Ok(f(&*v.state()?))).await
+}
+
 fn open_session(st: &AppState, v: Vault) -> Res<VaultInfo> {
     let _t = st.transition.lock().map_err(e)?;
     let info = v.info().map_err(e)?;
@@ -152,8 +159,10 @@ fn vault_lock(app: AppHandle, st: State<AppState>) {
 }
 
 #[tauri::command]
-fn vault_info(st: State<AppState>) -> Res<VaultInfo> {
-    st.vault()?.info().map_err(e)
+async fn vault_info(st: State<'_, AppState>) -> Res<VaultInfo> {
+    // Walks the vault folder for its size: off the main thread.
+    let v = st.vault()?;
+    blocking(move || v.info()).await
 }
 
 #[tauri::command]
@@ -165,17 +174,16 @@ async fn vault_change_passphrase(st: State<'_, AppState>, current: String, new: 
 /* Pages ---------------------------------------------------------------------- */
 
 #[tauri::command]
-fn tree(st: State<AppState>) -> Res<Vec<PageSummary>> {
-    Ok(query::tree(&*st.vault()?.state().map_err(e)?))
+async fn tree(st: State<'_, AppState>) -> Res<Vec<PageSummary>> {
+    read(&st, query::tree).await
 }
 
+/// What a page screen needs to show the page. Backlinks and sub-pages come apart
+/// (`page_links`), so the text shows before the vault-wide scans finish.
 #[derive(Serialize)]
 struct PageView {
     page: Page,
     path: Vec<PageSummary>,
-    backlinks: Vec<PageSummary>,
-    /// Child pages (not database rows).
-    children: Vec<PageSummary>,
     /// Rows, when the page is a database.
     rows: Vec<Page>,
     /// When this page is a database row: its database (for the column definitions).
@@ -183,52 +191,70 @@ struct PageView {
 }
 
 #[tauri::command]
-fn page_get(st: State<AppState>, id: String) -> Res<PageView> {
-    let v = st.vault()?;
-    let s = v.state().map_err(e)?;
-    let page = s.pages.get(&id).filter(|p| !p.purged).cloned().ok_or_else(|| "this page no longer exists".to_string())?;
-    let database = page.parent.as_deref().and_then(|p| s.pages.get(p)).filter(|d| d.kind == quire_core::model::PageKind::Database).cloned();
-    let rows = if page.kind == quire_core::model::PageKind::Database { query::rows(&s, &id) } else { vec![] };
-    let children = if page.kind == quire_core::model::PageKind::Page { query::tree(&s).into_iter().filter(|c| c.parent.as_deref() == Some(id.as_str())).collect() } else { vec![] };
-    Ok(PageView { path: query::path(&s, &id), backlinks: query::backlinks(&s, &id), children, rows, database, page })
+async fn page_get(st: State<'_, AppState>, id: String) -> Res<PageView> {
+    read(&st, move |s| {
+        let page = s.pages.get(&id).filter(|p| !p.purged).cloned().ok_or_else(|| "this page no longer exists".to_string())?;
+        let database = page.parent.as_deref().and_then(|p| s.pages.get(p)).filter(|d| d.kind == quire_core::model::PageKind::Database).cloned();
+        let rows = if page.kind == quire_core::model::PageKind::Database { query::rows(s, &id) } else { vec![] };
+        Ok(PageView { path: query::path(s, &id), rows, database, page })
+    })
+    .await?
+}
+
+#[derive(Serialize)]
+struct PageLinks {
+    backlinks: Vec<PageSummary>,
+    /// Sub-pages (not database rows).
+    children: Vec<PageSummary>,
 }
 
 #[tauri::command]
-fn search(st: State<AppState>, q: String, limit: Option<usize>) -> Res<Vec<Hit>> {
-    Ok(query::search(&*st.vault()?.state().map_err(e)?, &q, limit.unwrap_or(30)))
+async fn page_links(st: State<'_, AppState>, id: String) -> Res<PageLinks> {
+    read(&st, move |s| PageLinks { backlinks: query::backlinks(s, &id), children: query::children(s, &id) }).await
 }
 
 #[tauri::command]
-fn recent(st: State<AppState>, limit: Option<usize>) -> Res<Vec<PageSummary>> {
-    Ok(query::recent(&*st.vault()?.state().map_err(e)?, limit.unwrap_or(12)))
+async fn search(st: State<'_, AppState>, q: String, limit: Option<usize>) -> Res<Vec<Hit>> {
+    read(&st, move |s| query::search(s, &q, limit.unwrap_or(30))).await
 }
 
 #[tauri::command]
-fn tags_list(st: State<AppState>) -> Res<Vec<quire_core::tags::TagCount>> {
-    Ok(quire_core::tags::all(&*st.vault()?.state().map_err(e)?))
+async fn recent(st: State<'_, AppState>, limit: Option<usize>) -> Res<Vec<PageSummary>> {
+    read(&st, move |s| query::recent(s, limit.unwrap_or(12))).await
+}
+
+#[tauri::command]
+async fn tags_list(st: State<'_, AppState>) -> Res<Vec<quire_core::tags::TagCount>> {
+    read(&st, quire_core::tags::all).await
 }
 
 /// Pages that have every one of the tags.
 #[tauri::command]
-fn pages_with_tags(st: State<AppState>, tags: Vec<String>) -> Res<Vec<PageSummary>> {
+async fn pages_with_tags(st: State<'_, AppState>, tags: Vec<String>) -> Res<Vec<PageSummary>> {
     let tags = quire_core::tags::normalize_all(&tags).map_err(e)?;
-    Ok(query::with_tags(&*st.vault()?.state().map_err(e)?, &tags))
+    read(&st, move |s| query::with_tags(s, &tags)).await
 }
 
 /// Titles and icons for page ids (the activity log names pages by id).
 #[tauri::command]
-fn pages_brief(st: State<AppState>, ids: Vec<String>) -> Res<Vec<PageSummary>> {
-    Ok(query::summaries(&*st.vault()?.state().map_err(e)?, &ids))
+async fn pages_brief(st: State<'_, AppState>, ids: Vec<String>) -> Res<Vec<PageSummary>> {
+    read(&st, move |s| query::summaries(s, &ids)).await
 }
 
 #[tauri::command]
-fn trash(st: State<AppState>) -> Res<Vec<PageSummary>> {
-    Ok(query::trash(&*st.vault()?.state().map_err(e)?))
+async fn trash(st: State<'_, AppState>) -> Res<Vec<PageSummary>> {
+    read(&st, query::trash).await
 }
 
 #[tauri::command]
-fn tasks(st: State<AppState>) -> Res<Vec<Task>> {
-    Ok(query::all_tasks(&*st.vault()?.state().map_err(e)?))
+async fn tasks(st: State<'_, AppState>) -> Res<Vec<Task>> {
+    read(&st, query::all_tasks).await
+}
+
+/// The number of open tasks, for the sidebar (the full list can be megabytes).
+#[tauri::command]
+async fn tasks_open_count(st: State<'_, AppState>) -> Res<usize> {
+    read(&st, |s| query::all_tasks(s).iter().filter(|t| !t.done).count()).await
 }
 
 #[tauri::command]
@@ -245,8 +271,9 @@ async fn examples_seed(st: State<'_, AppState>) -> Res<String> {
 }
 
 #[tauri::command]
-fn audit_list(st: State<AppState>, limit: Option<usize>) -> Res<Vec<AuditEntry>> {
-    change::recent_audit(&*st.vault()?, limit.unwrap_or(50)).map_err(e)
+async fn audit_list(st: State<'_, AppState>, limit: Option<usize>) -> Res<Vec<AuditEntry>> {
+    let v = st.vault()?;
+    blocking(move || change::recent_audit(&v, limit.unwrap_or(50))).await
 }
 
 /* Attachments ---------------------------------------------------------------- */
@@ -658,6 +685,7 @@ pub fn run() {
             server_vaults,
             tree,
             page_get,
+            page_links,
             search,
             recent,
             trash,
@@ -668,6 +696,7 @@ pub fn run() {
             tags_list,
             pages_with_tags,
             tasks,
+            tasks_open_count,
             apply,
             audit_list,
             examples_seed,

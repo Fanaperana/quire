@@ -95,10 +95,14 @@ export interface TagCount {
 export interface PageView {
   page: Page;
   path: PageSummary[];
-  backlinks: PageSummary[];
-  children: PageSummary[];
   rows: Page[];
   database: Page | null;
+}
+
+/** Backlinks and sub-pages: fetched after the page, so its text shows first. */
+export interface PageLinks {
+  backlinks: PageSummary[];
+  children: PageSummary[];
 }
 
 export interface Hit {
@@ -241,6 +245,7 @@ export const api = {
 
   tree: () => invoke<PageSummary[]>('tree'),
   page: (id: string) => invoke<PageView>('page_get', { id }),
+  links: (id: string) => invoke<PageLinks>('page_links', { id }),
   search: (q: string, limit = 30) => invoke<Hit[]>('search', { q, limit }),
   recent: (limit = 12) => invoke<PageSummary[]>('recent', { limit }),
   trash: () => invoke<PageSummary[]>('trash'),
@@ -251,6 +256,7 @@ export const api = {
   pagesWithTags: (tags: string[]) => invoke<PageSummary[]>('pages_with_tags', { tags }),
   pagesBrief: (ids: string[]) => invoke<PageSummary[]>('pages_brief', { ids }),
   tasks: () => invoke<Task[]>('tasks'),
+  openTaskCount: () => invoke<number>('tasks_open_count'),
   apply: (change: Change) => invoke<{ id?: string; purged?: number } | null>('apply', { change }),
   audit: (limit = 50) => invoke<AuditEntry[]>('audit_list', { limit }),
 

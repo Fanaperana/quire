@@ -15,7 +15,7 @@ import { InlineDatabases } from '@/components/inline-database';
 import { FloatingPreview, PageHover } from '@/components/page-preview';
 import { PropEditor, PropRow } from '@/components/props';
 import { Button, Empty, SectionLabel, Tip } from '@/components/ui';
-import { api, type AssetInfo, type Page, type PageSummary, type PageView, type PropValue, type SelectOption } from '@/lib/api';
+import { api, type AssetInfo, type Page, type PageSummary, type PageLinks, type PageView, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
@@ -29,7 +29,17 @@ export type PageMode = 'full' | 'peek';
 export function PageScreen({ id, mode = 'full' }: { id: string; mode?: PageMode }) {
   const { version, go, closePeek } = useApp();
   const [view, setView] = useState<PageView | null>(null);
+  const [links, setLinks] = useState<{ id: string; links: PageLinks } | null>(null);
   const [missing, setMissing] = useState(false);
+
+  // Backlinks and sub-pages scan the vault: they arrive after the page and never hold it up.
+  useEffect(() => {
+    let live = true;
+    api.links(id).then((l) => live && setLinks({ id, links: l }), () => {});
+    return () => {
+      live = false;
+    };
+  }, [id, version]);
 
   useEffect(() => {
     let live = true;
@@ -52,7 +62,7 @@ export function PageScreen({ id, mode = 'full' }: { id: string; mode?: PageMode 
       </Empty>
     );
   if (!view || view.page.id !== id) return <div className="p-6 text-[13px] text-faint">Loading…</div>;
-  return <PageBody key={id} view={view} mode={mode} />;
+  return <PageBody key={id} view={view} links={links?.id === id ? links.links : NO_LINKS} mode={mode} />;
 }
 
 function Breadcrumbs({ path }: { path: PageSummary[] }) {
@@ -75,7 +85,9 @@ function Breadcrumbs({ path }: { path: PageSummary[] }) {
   );
 }
 
-function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
+const NO_LINKS: PageLinks = { backlinks: [], children: [] };
+
+function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mode: PageMode }) {
   const { page } = view;
   const { change, go, tree, newPage, refresh, openPeek, closePeek } = useApp();
   const peek = mode === 'peek';
@@ -244,7 +256,7 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
 
   const isDb = page.kind === 'database';
   // Databases shown inline in the text are not listed again as sub-pages.
-  const subPages = view.children.filter((c) => !page.body.includes(`id="${c.id}"`));
+  const subPages = links.children.filter((c) => !page.body.includes(`id="${c.id}"`));
 
   return (
     <div ref={root} className="flex h-full min-w-0 flex-col">
@@ -368,11 +380,11 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
                   </div>
                 </section>
               )}
-              {view.backlinks.length > 0 && (
+              {links.backlinks.length > 0 && (
                 <section>
-                  <SectionLabel right={<span className="tabular-nums">{view.backlinks.length}</span>}>Linked from</SectionLabel>
+                  <SectionLabel right={<span className="tabular-nums">{links.backlinks.length}</span>}>Linked from</SectionLabel>
                   <div className="space-y-px">
-                    {view.backlinks.map((b) => (
+                    {links.backlinks.map((b) => (
                       <PageHover key={b.id} id={b.id}>
                         <PageContextMenu page={b}>
                         <button onClick={clickPage(b.id)} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
