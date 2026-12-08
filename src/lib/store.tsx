@@ -6,7 +6,7 @@ import { api, type Change, type PageKind, type PageSummary, type VaultInfo } fro
 import { message } from './utils';
 import { useToast } from './toast';
 
-export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'tasks' } | { name: 'calendar' } | { name: 'trash' } | { name: 'settings' } | { name: 'activity' } | { name: 'tags'; tags: string[] };
+export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'tasks' } | { name: 'calendar' } | { name: 'trash' } | { name: 'settings'; tab?: 'vault' | 'security' | 'appearance' | 'agents' | 'activity' } | { name: 'activity' } | { name: 'tags'; tags: string[] };
 
 interface AppCtx {
   info: VaultInfo;

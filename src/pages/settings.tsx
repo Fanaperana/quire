@@ -1,41 +1,41 @@
-// Settings: the vault, security (passphrase, auto-lock), appearance, and the activity log.
-import { Activity, ArrowRight, FolderOpen, HardDrive, KeyRound, Lock, Monitor, ShieldCheck, TriangleAlert } from 'lucide-react';
+// Settings, in tabs: the vault, security (passphrase, auto-lock), appearance, agents (MCP) and the activity log.
+import { Activity, Bot, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AgentsSection } from '@/components/agents';
 import { AppearanceSettings } from '@/components/appearance-settings';
-import { ActivityLine, fold, usePageNames } from '@/pages/activity';
+import { ActivityView } from '@/pages/activity';
 import { formatBytes } from '@/components/asset-viewer';
 import { PageFrame } from '@/components/shell';
 import { Button, Dialog, Field, Input, Prop, Select } from '@/components/ui';
-import { api, type AppSettings, type AuditEntry } from '@/lib/api';
+import { api, type AppSettings } from '@/lib/api';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
-import { message } from '@/lib/utils';
+import { cn, message, plural } from '@/lib/utils';
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="rounded-lg border border-border bg-card p-4">
-      <h2 className="mb-2 font-heading text-[13px] font-bold">{title}</h2>
-      {children}
-    </section>
-  );
+function Section({ children }: { children: ReactNode }) {
+  return <section className="rounded-lg border border-border bg-card p-4">{children}</section>;
 }
 
 
-export function SettingsScreen() {
-  const { info, version, lock, go } = useApp();
+export type SettingsTab = 'vault' | 'security' | 'appearance' | 'agents' | 'activity';
+
+const TABS: { id: SettingsTab; label: string; icon: LucideIcon; hint: string }[] = [
+  { id: 'vault', label: 'Vault', icon: HardDrive, hint: 'Name, folder, contents' },
+  { id: 'security', label: 'Security', icon: ShieldCheck, hint: 'Passphrase and auto-lock' },
+  { id: 'appearance', label: 'Appearance', icon: Palette, hint: 'Theme, colours, scale' },
+  { id: 'agents', label: 'Agents', icon: Bot, hint: 'MCP server and tokens' },
+  { id: 'activity', label: 'Activity', icon: Activity, hint: 'What happened here' },
+];
+
+export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {
+  const { info, lock, go } = useApp();
   const toast = useToast();
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [audit, setAudit] = useState<AuditEntry[]>([]);
-  const names = usePageNames(audit);
   const [passOpen, setPassOpen] = useState(false);
 
   useEffect(() => {
     void api.settings().then(setSettings, () => {});
   }, []);
-  useEffect(() => {
-    void api.audit(60).then(setAudit, () => {});
-  }, [version]);
 
   const save = async (s: AppSettings) => {
     setSettings(s);
@@ -46,94 +46,107 @@ export function SettingsScreen() {
     }
   };
 
+  const current = TABS.find((t) => t.id === tab) ?? TABS[0]!;
+
   return (
     <PageFrame title="Settings">
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="mx-auto max-w-[720px] space-y-4">
-          <Section title="Vault">
-            <Prop icon={HardDrive} label="Name">
-              {info.name}
-            </Prop>
-            <Prop icon={FolderOpen} label="Folder">
-              <span className="truncate font-mono text-[12px]" title={info.dir}>
-                {info.dir}
-              </span>
-            </Prop>
-            <Prop icon={Activity} label="Contents">
-              <span className="tabular-nums">
-                {info.pages} pages · {info.attachments} attachments · {formatBytes(info.disk_bytes)} on disk
-              </span>
-            </Prop>
-            <Prop icon={Monitor} label="This device">
-              <span className="font-mono text-[12px]">{info.device}</span>
-            </Prop>
-            <Prop icon={ShieldCheck} label="Encryption">
-              <span className="text-muted-foreground">XChaCha20-Poly1305 per page, key wrapped with Argon2id</span>
-            </Prop>
-            {info.warnings.map((w) => (
-              <div key={w} className="mt-2 flex items-start gap-2 rounded-md bg-amber-soft p-2 text-[12.5px] text-amber">
-                <TriangleAlert className="mt-px size-4 shrink-0" /> {w}
-              </div>
-            ))}
-          </Section>
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label="Settings sections" className="w-52 shrink-0 space-y-px border-r border-border px-2 py-4">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={t.id === current.id}
+              onClick={() => go({ name: 'settings', tab: t.id })}
+              className={cn('flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground', t.id === current.id && 'bg-hover font-medium text-foreground')}
+            >
+              <t.icon className="size-4 shrink-0" />
+              <span className="truncate">{t.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="min-h-0 flex-1 overflow-y-auto px-8 py-5" role="tabpanel" aria-label={current.label}>
+          <div className="mx-auto max-w-[720px]">
+            <h2 className="font-heading text-[16px] font-bold">{current.label}</h2>
+            <p className="mb-4 text-[12.5px] text-muted-foreground">{current.hint}</p>
 
-          <Section title="Security">
-            <div className="flex h-10 items-center gap-3 text-[13px]">
-              <span className="flex-1">Passphrase</span>
-              <Button size="sm" onClick={() => setPassOpen(true)}>
-                <KeyRound /> Change…
-              </Button>
-            </div>
-            <div className="flex h-10 items-center gap-3 text-[13px]">
-              <span className="flex-1">Lock when idle for</span>
-              <Select
-                aria-label="Auto-lock"
-                className="w-48"
-                value={settings?.auto_lock_minutes ?? 15}
-                disabled={!settings}
-                onChange={(e) => settings && void save({ ...settings, auto_lock_minutes: Number(e.target.value) })}
-              >
-                {[5, 15, 30, 60, 240].map((m) => (
-                  <option key={m} value={m}>
-                    {m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}
-                  </option>
+            {current.id === 'vault' && (
+              <Section>
+                <Prop icon={HardDrive} label="Name">
+                  {info.name}
+                </Prop>
+                <Prop icon={FolderOpen} label="Folder">
+                  <span className="truncate font-mono text-[12px]" title={info.dir}>
+                    {info.dir}
+                  </span>
+                </Prop>
+                <Prop icon={Activity} label="Contents">
+                  <span className="tabular-nums">
+                    {plural(info.pages, 'page')} · {plural(info.attachments, 'attachment')} · {formatBytes(info.disk_bytes)} on disk
+                  </span>
+                </Prop>
+                <Prop icon={Monitor} label="This device">
+                  <span className="font-mono text-[12px]">{info.device}</span>
+                </Prop>
+                <Prop icon={ShieldCheck} label="Encryption">
+                  <span className="text-muted-foreground">XChaCha20-Poly1305 per page, key wrapped with Argon2id</span>
+                </Prop>
+                {info.warnings.map((w) => (
+                  <div key={w} className="mt-2 flex items-start gap-2 rounded-md bg-amber-soft p-2 text-[12.5px] text-amber">
+                    <TriangleAlert className="mt-px size-4 shrink-0" /> {w}
+                  </div>
                 ))}
-                <option value={0}>Never</option>
-              </Select>
-            </div>
-            <div className="flex h-10 items-center gap-3 text-[13px]">
-              <span className="flex-1">Lock the vault now</span>
-              <Button size="sm" onClick={lock}>
-                <Lock /> Lock now
-              </Button>
-            </div>
-          </Section>
-
-          <Section title="Agents (MCP)">
-            <AgentsSection settings={settings} save={save} />
-          </Section>
-
-          <Section title="Appearance">
-            <AppearanceSettings />
-          </Section>
-
-          <Section title="Activity on this device">
-            {audit.length === 0 ? (
-              <div className="text-[13px] text-faint">Nothing yet.</div>
-            ) : (
-              <div className="-mx-2 space-y-px">
-                {fold(audit).slice(0, 3).map((r, i) => (
-                  <ActivityLine key={i} run={r} compact names={names} />
-                ))}
-              </div>
+              </Section>
             )}
-            <div className="mt-2 flex items-center gap-2">
-              <p className="flex-1 text-[11.5px] text-faint">Kept encrypted on this device only. It records what happened, never page text.</p>
-              <Button size="sm" onClick={() => go({ name: 'activity' })}>
-                View all activity <ArrowRight />
-              </Button>
-            </div>
-          </Section>
+
+            {current.id === 'security' && (
+              <Section>
+                <div className="flex h-10 items-center gap-3 text-[13px]">
+                  <span className="flex-1">Passphrase</span>
+                  <Button size="sm" onClick={() => setPassOpen(true)}>
+                    <KeyRound /> Change…
+                  </Button>
+                </div>
+                <div className="flex h-10 items-center gap-3 text-[13px]">
+                  <span className="flex-1">Lock when idle for</span>
+                  <Select
+                    aria-label="Auto-lock"
+                    className="w-48"
+                    value={settings?.auto_lock_minutes ?? 15}
+                    disabled={!settings}
+                    onChange={(e) => settings && void save({ ...settings, auto_lock_minutes: Number(e.target.value) })}
+                  >
+                    {[5, 15, 30, 60, 240].map((m) => (
+                      <option key={m} value={m}>
+                        {m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? 's' : ''}`}
+                      </option>
+                    ))}
+                    <option value={0}>Never</option>
+                  </Select>
+                </div>
+                <div className="flex h-10 items-center gap-3 text-[13px]">
+                  <span className="flex-1">Lock the vault now</span>
+                  <Button size="sm" onClick={lock}>
+                    <Lock /> Lock now
+                  </Button>
+                </div>
+              </Section>
+            )}
+
+            {current.id === 'appearance' && (
+              <Section>
+                <AppearanceSettings />
+              </Section>
+            )}
+
+            {current.id === 'agents' && (
+              <Section>
+                <AgentsSection settings={settings} save={save} />
+              </Section>
+            )}
+
+            {current.id === 'activity' && <ActivityView />}
+          </div>
         </div>
       </div>
       <ChangePassphrase open={passOpen} onClose={() => setPassOpen(false)} />

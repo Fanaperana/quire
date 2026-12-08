@@ -3,7 +3,6 @@
 // day, filterable, newest first. It never holds page text.
 import { Activity, Bot, FileText, KeyRound, ListTodo, Paperclip } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { PageFrame } from '@/components/shell';
 import { Button, Empty, SectionLabel } from '@/components/ui';
 import { api, type AuditEntry, type PageSummary } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
@@ -133,7 +132,8 @@ export function ActivityLine({ run, compact, names }: { run: Run; compact?: bool
   );
 }
 
-export function ActivityScreen() {
+/** The activity log with its filters; shown in Settings → Activity. */
+export function ActivityView() {
   const { version } = useApp();
   const [limit, setLimit] = useState(500);
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
@@ -156,17 +156,15 @@ export function ActivityScreen() {
 
   const todayKey = new Date().toISOString().slice(0, 10);
   return (
-    <PageFrame
-      title="Activity"
-      actions={KINDS.map((k) => (
-        <Button key={k.id} size="sm" variant={kind === k.id ? 'subtle' : 'ghost'} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
-          <k.icon /> {k.label}
-        </Button>
-      ))}
-    >
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        <div className="mx-auto max-w-[820px]">
-          <p className="mb-4 text-[12.5px] text-muted-foreground">What happened in this vault on this device. Kept encrypted in the vault folder, never synced, and it never records page text.</p>
+        <div>
+          <p className="mb-3 text-[12.5px] text-muted-foreground">What happened in this vault on this device. Kept encrypted in the vault folder, never synced, and it never records page text.</p>
+          <div className="mb-4 flex flex-wrap gap-1" role="toolbar" aria-label="Filter activity">
+            {KINDS.map((k) => (
+              <Button key={k.id} size="sm" variant={kind === k.id ? 'subtle' : 'ghost'} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
+                <k.icon /> {k.label}
+              </Button>
+            ))}
+          </div>
           {entries === null ? (
             <div className="text-[13px] text-faint">Loading…</div>
           ) : days.length === 0 ? (
@@ -193,7 +191,5 @@ export function ActivityScreen() {
             </div>
           )}
         </div>
-      </div>
-    </PageFrame>
   );
 }

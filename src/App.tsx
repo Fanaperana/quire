@@ -11,7 +11,6 @@ import { api, type Hit, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
 import { modKey, plural } from '@/lib/utils';
-import { ActivityScreen } from '@/pages/activity';
 import { CalendarScreen } from '@/pages/calendar';
 import { HomeScreen } from '@/pages/home';
 import { LockScreen } from '@/pages/lock';
@@ -49,8 +48,8 @@ function Main() {
       {route.name === 'tasks' && <TasksScreen />}
       {route.name === 'calendar' && <CalendarScreen />}
       {route.name === 'trash' && <TrashScreen />}
-      {route.name === 'settings' && <SettingsScreen />}
-      {route.name === 'activity' && <ActivityScreen />}
+      {route.name === 'settings' && <SettingsScreen tab={route.tab} />}
+      {route.name === 'activity' && <SettingsScreen tab="activity" />}
       {route.name === 'tags' && <TagsScreen selected={route.tags} />}
     </ErrorBoundary>
   );
@@ -126,7 +125,7 @@ function Shell() {
             <NavItem icon={<Home />} label="Home" active={route.name === 'home'} onClick={() => go({ name: 'home' })} />
             <NavItem icon={<ListTodo />} label="Tasks" count={open} active={route.name === 'tasks'} onClick={() => go({ name: 'tasks' })} />
             <NavItem icon={<CalendarDays />} label="Calendar" active={route.name === 'calendar'} onClick={() => go({ name: 'calendar' })} />
-            <NavItem icon={<Settings />} label="Settings" active={route.name === 'settings'} onClick={() => go({ name: 'settings' })} />
+            <NavItem icon={<Settings />} label="Settings" active={route.name === 'settings' || route.name === 'activity'} onClick={() => go({ name: 'settings' })} />
           </div>
         }
         sections={
