@@ -8,7 +8,7 @@ import { plainText } from '@/components/editor/links';
 import { api, type PageView } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
-import { relative } from '@/lib/utils';
+import { modKey, relative } from '@/lib/utils';
 
 export function PagePreview({ id }: { id: string }) {
   const { version } = useApp();
@@ -29,7 +29,12 @@ export function PagePreview({ id }: { id: string }) {
   if (!view) return <div className="h-[132px] p-3 text-faint">Loading…</div>;
   const { page, path, database, rows } = view;
   const where = path.slice(0, -1).map((p) => p.title || 'Untitled');
-  const text = plainText(page.body).replace(/- \[[ xX]\] /g, '☐ ').slice(0, 280);
+  const text = plainText(page.body)
+    .replace(/^\s*[-*+] \[[xX]\] /gm, '☑ ')
+    .replace(/^\s*[-*+] \[ \] /gm, '☐ ')
+    .replace(/^\s*[-*+] /gm, '• ')
+    .replace(/\n{3,}/g, '\n\n')
+    .slice(0, 280);
   const props = database ? database.schema.filter((c) => page.props[c.id] != null && page.props[c.id] !== '').slice(0, 4) : [];
   return (
     <div className="space-y-2 p-3">
@@ -37,7 +42,9 @@ export function PagePreview({ id }: { id: string }) {
         <PageIcon icon={page.icon} kind={page.kind} className="mt-0.5 size-4" />
         <div className="min-w-0 flex-1">
           <div className="font-medium leading-snug">{page.title || 'Untitled'}</div>
-          {where.length > 0 && <div className="truncate text-[11.5px] text-faint">{where.join(' / ')}</div>}
+          <div className="truncate text-[11.5px] text-faint">
+            {where.length > 0 ? `${where.join(' / ')} · ` : ''}edited {relative(page.updated_at)}
+          </div>
         </div>
       </div>
       {props.length > 0 && (
@@ -59,14 +66,13 @@ export function PagePreview({ id }: { id: string }) {
       ) : (
         <p className="line-clamp-5 whitespace-pre-line text-muted-foreground">{text || 'Empty page'}</p>
       )}
-      <div className="flex items-center gap-3 border-t border-border pt-2 text-[11.5px] text-faint">
+      <div className="flex items-center gap-3 whitespace-nowrap border-t border-border pt-2 text-[11px] text-faint">
         <span className="flex items-center gap-1">
-          <PanelRight className="size-3" /> Click to peek
+          <PanelRight className="size-3" /> Click: side peek
         </span>
         <span className="flex items-center gap-1">
-          <ArrowUpRight className="size-3" /> Ctrl+click for full page
+          <ArrowUpRight className="size-3" /> {modKey}+click: full page
         </span>
-        <span className="ml-auto">edited {relative(page.updated_at)}</span>
       </div>
     </div>
   );

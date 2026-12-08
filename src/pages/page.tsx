@@ -246,9 +246,9 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
             <span className="mx-1 h-4 w-px shrink-0 bg-border" />
           </>
         )}
-        <Breadcrumbs path={peek ? view.path.slice(-1) : view.path} />
+        {!peek && <Breadcrumbs path={view.path} />}
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          <span className="w-16 text-right text-[11.5px] text-faint" aria-live="polite">
+          <span className="whitespace-nowrap text-right text-[11.5px] text-faint" aria-live="polite">
             {status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Edited' : `${relative(page.updated_at)}`}
           </span>
           <Tip label={page.favorite ? 'Remove from favorites' : 'Add to favorites'}>
