@@ -1,0 +1,427 @@
+//! The one entry point for every change to a vault. Each change is checked, written as an
+//! encrypted object file, put into the in-memory index, and recorded in the local audit log.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::crypto;
+use crate::error::{Error, Result};
+use crate::model::{Asset, Object, Page, PageKind, PagePatch, PropDef};
+use crate::vault::{LOCAL_DIR, Vault};
+
+const AUDIT_FILE: &str = "audit.qlog";
+const AUDIT_AAD: &str = "quire audit";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Change {
+    CreatePage {
+        parent: Option<String>,
+        #[serde(default)]
+        kind: PageKind,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        icon: Option<String>,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        props: BTreeMap<String, Value>,
+        /// Columns for a new database; empty gives the default set.
+        #[serde(default)]
+        schema: Vec<PropDef>,
+    },
+    UpdatePage {
+        id: String,
+        patch: PagePatch,
+    },
+    /// Move under `parent` (None = top level) at `order`.
+    MovePage {
+        id: String,
+        parent: Option<String>,
+        order: f64,
+    },
+    DuplicatePage {
+        id: String,
+    },
+    TrashPage {
+        id: String,
+    },
+    RestorePage {
+        id: String,
+    },
+    /// Delete for good (the page and its sub-pages become tombstones; their files are erased).
+    PurgePage {
+        id: String,
+    },
+    /// Tick or untick the checklist item on `line` (0-based) of a page body.
+    SetTask {
+        page: String,
+        line: usize,
+        done: bool,
+    },
+    AddAsset {
+        name: String,
+        mime: String,
+        page: Option<String>,
+        #[serde(skip)]
+        bytes: Vec<u8>,
+    },
+}
+
+impl Change {
+    fn name(&self) -> &'static str {
+        match self {
+            Change::CreatePage { .. } => "page.create",
+            Change::UpdatePage { .. } => "page.update",
+            Change::MovePage { .. } => "page.move",
+            Change::DuplicatePage { .. } => "page.duplicate",
+            Change::TrashPage { .. } => "page.trash",
+            Change::RestorePage { .. } => "page.restore",
+            Change::PurgePage { .. } => "page.purge",
+            Change::SetTask { .. } => "task.set",
+            Change::AddAsset { .. } => "asset.add",
+        }
+    }
+}
+
+/// Apply a change. Returns `{ "id": ... }` for changes that make an object.
+pub fn apply(v: &Vault, change: Change) -> Result<Value> {
+    let name = change.name();
+    let (target, out) = match change {
+        Change::CreatePage { parent, kind, title, icon, body, props, schema } => {
+            if let Some(p) = &parent {
+                live_page(v, p)?;
+            }
+            let order = next_order(v, parent.as_deref())?;
+            let schema = if kind == PageKind::Database && schema.is_empty() { default_schema() } else { schema };
+            let now = crate::now();
+            let page = Page { id: crate::new_id(), parent, kind, title: title.trim().to_string(), icon, body, props, schema, view: Value::Null, order, favorite: false, created_at: now.clone(), updated_at: now, deleted_at: None, purged: false, rev: 1, device: v.device().to_string() };
+            let id = page.id.clone();
+            save(v, Object::Page(page))?;
+            (Some(id.clone()), json!({ "id": id }))
+        }
+        Change::UpdatePage { id, patch } => {
+            let mut p = live_page(v, &id)?;
+            if let Some(t) = patch.title {
+                p.title = t.trim().to_string();
+            }
+            if let Some(i) = patch.icon {
+                p.icon = i.filter(|s| !s.is_empty());
+            }
+            if let Some(b) = patch.body {
+                p.body = b;
+            }
+            if let Some(props) = patch.props {
+                for (k, val) in props {
+                    if val.is_null() {
+                        p.props.remove(&k);
+                    } else {
+                        p.props.insert(k, val);
+                    }
+                }
+            }
+            if let Some(s) = patch.schema {
+                check_schema(&s)?;
+                p.schema = s;
+            }
+            if let Some(view) = patch.view {
+                p.view = view;
+            }
+            if let Some(f) = patch.favorite {
+                p.favorite = f;
+            }
+            touch(v, &mut p);
+            save(v, Object::Page(p))?;
+            (Some(id), Value::Null)
+        }
+        Change::MovePage { id, parent, order } => {
+            let mut p = live_page(v, &id)?;
+            if let Some(np) = &parent {
+                live_page(v, np)?;
+                let st = v.state()?;
+                // Refuse a move under itself or one of its own sub-pages.
+                let mut cur = Some(np.clone());
+                while let Some(c) = cur {
+                    if c == id {
+                        return Err(Error::Invalid("a page cannot move inside itself".into()));
+                    }
+                    cur = st.pages.get(&c).and_then(|x| x.parent.clone());
+                }
+            }
+            p.parent = parent;
+            p.order = order;
+            touch(v, &mut p);
+            save(v, Object::Page(p))?;
+            (Some(id), Value::Null)
+        }
+        Change::DuplicatePage { id } => {
+            let src = live_page(v, &id)?;
+            let new_id = duplicate(v, &src, src.parent.clone(), true)?;
+            (Some(id), json!({ "id": new_id }))
+        }
+        Change::TrashPage { id } => {
+            let mut p = live_page(v, &id)?;
+            p.deleted_at = Some(crate::now());
+            p.favorite = false;
+            touch(v, &mut p);
+            save(v, Object::Page(p))?;
+            (Some(id), Value::Null)
+        }
+        Change::RestorePage { id } => {
+            let mut p = page(v, &id)?;
+            if p.purged {
+                return Err(Error::NotFound(format!("page {id}")));
+            }
+            p.deleted_at = None;
+            // A page whose parent is gone comes back at the top level.
+            if let Some(par) = &p.parent
+                && v.state()?.pages.get(par).is_none_or(|x| x.purged)
+            {
+                p.parent = None;
+            }
+            touch(v, &mut p);
+            save(v, Object::Page(p))?;
+            (Some(id), Value::Null)
+        }
+        Change::PurgePage { id } => {
+            let ids = crate::query::subtree(&*v.state()?, &id);
+            if ids.is_empty() {
+                return Err(Error::NotFound(format!("page {id}")));
+            }
+            for pid in &ids {
+                let old = page(v, pid)?;
+                let mut t = Page { id: old.id.clone(), parent: old.parent.clone(), title: String::new(), created_at: old.created_at.clone(), updated_at: String::new(), deleted_at: old.deleted_at.clone(), purged: true, rev: old.rev, device: String::new(), ..Default::default() };
+                touch(v, &mut t);
+                save(v, Object::Page(t))?;
+                purge_assets_of(v, pid)?;
+            }
+            (Some(id), json!({ "purged": ids.len() }))
+        }
+        Change::SetTask { page: pid, line, done } => {
+            let mut p = live_page(v, &pid)?;
+            p.body = crate::tasks::set_done(&p.body, line, done)?;
+            touch(v, &mut p);
+            save(v, Object::Page(p))?;
+            (Some(pid), Value::Null)
+        }
+        Change::AddAsset { name, mime, page: pg, bytes } => {
+            if let Some(p) = &pg {
+                live_page(v, p)?;
+            }
+            let clean = sanitize_name(&name);
+            let blob = v.blobs.put(&bytes)?;
+            let a = Asset { id: crate::new_id(), name: clean, mime, size: bytes.len() as u64, blob, page: pg, created_at: crate::now(), purged: false, rev: 1, device: v.device().to_string() };
+            let id = a.id.clone();
+            save(v, Object::Asset(a))?;
+            (Some(id.clone()), json!({ "id": id }))
+        }
+    };
+    audit(v, name, target.as_deref())?;
+    Ok(out)
+}
+
+fn duplicate(v: &Vault, src: &Page, parent: Option<String>, top: bool) -> Result<String> {
+    let now = crate::now();
+    let order = if top { src.order + 0.5 } else { src.order };
+    let copy = Page { id: crate::new_id(), parent, title: if top { format!("{} (copy)", src.title) } else { src.title.clone() }, order, favorite: false, created_at: now.clone(), updated_at: now, rev: 1, device: v.device().to_string(), ..src.clone() };
+    let new_id = copy.id.clone();
+    save(v, Object::Page(copy))?;
+    let kids: Vec<Page> = v.state()?.pages.values().filter(|c| c.parent.as_deref() == Some(src.id.as_str()) && c.deleted_at.is_none() && !c.purged).cloned().collect();
+    for k in kids {
+        duplicate(v, &k, Some(new_id.clone()), false)?;
+    }
+    Ok(new_id)
+}
+
+fn purge_assets_of(v: &Vault, page_id: &str) -> Result<()> {
+    let assets: Vec<Asset> = v.state()?.assets.values().filter(|a| a.page.as_deref() == Some(page_id) && !a.purged).cloned().collect();
+    for a in assets {
+        v.blobs.delete(&a.blob)?;
+        let t = Asset { id: a.id, page: a.page, purged: true, rev: a.rev + 1, device: v.device().to_string(), created_at: crate::now(), ..Default::default() };
+        save(v, Object::Asset(t))?;
+    }
+    Ok(())
+}
+
+fn touch(v: &Vault, p: &mut Page) {
+    p.rev += 1;
+    p.updated_at = crate::now();
+    p.device = v.device().to_string();
+}
+
+fn save(v: &Vault, obj: Object) -> Result<()> {
+    v.objects.put(&obj)?;
+    v.state_mut()?.insert(obj);
+    Ok(())
+}
+
+fn page(v: &Vault, id: &str) -> Result<Page> {
+    v.state()?.pages.get(id).cloned().ok_or_else(|| Error::NotFound(format!("page {id}")))
+}
+
+/// A page that is not purged (it may be in the trash only for restore/purge).
+fn live_page(v: &Vault, id: &str) -> Result<Page> {
+    let p = page(v, id)?;
+    if p.purged {
+        return Err(Error::NotFound(format!("page {id}")));
+    }
+    Ok(p)
+}
+
+fn next_order(v: &Vault, parent: Option<&str>) -> Result<f64> {
+    let st = v.state()?;
+    Ok(st.pages.values().filter(|p| p.parent.as_deref() == parent && !p.purged).map(|p| p.order).fold(0.0, f64::max) + 1.0)
+}
+
+fn check_schema(s: &[PropDef]) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for d in s {
+        if d.id.is_empty() || !seen.insert(d.id.as_str()) {
+            return Err(Error::Invalid("database columns need unique ids".into()));
+        }
+        if d.name.trim().is_empty() {
+            return Err(Error::Invalid("a database column needs a name".into()));
+        }
+    }
+    Ok(())
+}
+
+pub fn default_schema() -> Vec<PropDef> {
+    use crate::model::{PropKind, SelectOption};
+    let opt = |n: &str, c: &str| SelectOption { name: n.into(), color: c.into() };
+    vec![
+        PropDef { id: "status".into(), name: "Status".into(), kind: PropKind::Status, options: vec![opt("Not started", "gray"), opt("In progress", "blue"), opt("Blocked", "red"), opt("Done", "green")] },
+        PropDef { id: "priority".into(), name: "Priority".into(), kind: PropKind::Select, options: vec![opt("High", "red"), opt("Medium", "amber"), opt("Low", "gray")] },
+        PropDef { id: "due".into(), name: "Due".into(), kind: PropKind::Date, options: vec![] },
+        PropDef { id: "tags".into(), name: "Tags".into(), kind: PropKind::MultiSelect, options: vec![] },
+    ]
+}
+
+/// Keep a file name readable but harmless: no folders, no control characters.
+fn sanitize_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let s: String = base.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
+    if s.is_empty() { "file".into() } else { s.chars().take(200).collect() }
+}
+
+/* Audit log -------------------------------------------------------------- */
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AuditEntry {
+    pub at: String,
+    pub op: String,
+    pub target: Option<String>,
+}
+
+/// Append one entry to `local/audit.qlog` (each line sealed; no page text).
+pub fn audit(v: &Vault, op: &str, target: Option<&str>) -> Result<()> {
+    let e = AuditEntry { at: crate::now(), op: op.into(), target: target.map(String::from) };
+    let sealed = crypto::seal_blob(&v.audit_key(), AUDIT_AAD, &serde_json::to_vec(&e)?);
+    let dir = v.dir().join(LOCAL_DIR);
+    std::fs::create_dir_all(&dir)?;
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(AUDIT_FILE))?;
+    writeln!(f, "{}", hex::encode(sealed))?;
+    Ok(())
+}
+
+/// The newest `n` audit entries, newest first. Lines that fail to open are skipped.
+pub fn recent_audit(v: &Vault, n: usize) -> Result<Vec<AuditEntry>> {
+    let text = std::fs::read_to_string(v.dir().join(LOCAL_DIR).join(AUDIT_FILE)).unwrap_or_default();
+    let key = v.audit_key();
+    Ok(text
+        .lines()
+        .rev()
+        .filter_map(|l| hex::decode(l.trim()).ok())
+        .filter_map(|b| crypto::open_blob(&key, AUDIT_AAD, &b).ok())
+        .filter_map(|p| serde_json::from_slice(&p).ok())
+        .take(n)
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vault::test_vault;
+
+    fn create(v: &Vault, parent: Option<&str>, title: &str) -> String {
+        let r = apply(v, Change::CreatePage { parent: parent.map(String::from), kind: PageKind::Page, title: title.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap();
+        r["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn create_update_persists_across_unlock() {
+        let (_d, v) = test_vault();
+        let id = create(&v, None, "  Plans ");
+        apply(&v, Change::UpdatePage { id: id.clone(), patch: PagePatch { body: Some("# Hello".into()), icon: Some(Some("rocket".into())), ..Default::default() } }).unwrap();
+        let dir = v.dir().to_path_buf();
+        drop(v);
+        let v = Vault::unlock(&dir, "test passphrase", false).unwrap();
+        let p = v.state().unwrap().pages.get(&id).cloned().unwrap();
+        assert_eq!((p.title.as_str(), p.body.as_str(), p.icon.as_deref(), p.rev), ("Plans", "# Hello", Some("rocket"), 2));
+        assert_eq!(recent_audit(&v, 10).unwrap().iter().map(|e| e.op.as_str()).collect::<Vec<_>>(), vec!["page.update", "page.create"]);
+    }
+
+    #[test]
+    fn move_refuses_cycles_and_unknown_parents() {
+        let (_d, v) = test_vault();
+        let a = create(&v, None, "A");
+        let b = create(&v, Some(&a), "B");
+        let c = create(&v, Some(&b), "C");
+        assert!(matches!(apply(&v, Change::MovePage { id: a.clone(), parent: Some(c.clone()), order: 1.0 }), Err(Error::Invalid(_))));
+        assert!(matches!(apply(&v, Change::MovePage { id: a.clone(), parent: Some(a.clone()), order: 1.0 }), Err(Error::Invalid(_))));
+        assert!(matches!(apply(&v, Change::MovePage { id: a.clone(), parent: Some("nope".into()), order: 1.0 }), Err(Error::NotFound(_))));
+        apply(&v, Change::MovePage { id: c.clone(), parent: None, order: 9.0 }).unwrap();
+        assert_eq!(v.state().unwrap().pages[&c].parent, None);
+    }
+
+    #[test]
+    fn trash_restore_purge_subtree() {
+        let (_d, v) = test_vault();
+        let a = create(&v, None, "A");
+        let b = create(&v, Some(&a), "B");
+        apply(&v, Change::AddAsset { name: "../../x.png".into(), mime: "image/png".into(), page: Some(b.clone()), bytes: vec![1, 2, 3] }).unwrap();
+        apply(&v, Change::TrashPage { id: a.clone() }).unwrap();
+        apply(&v, Change::RestorePage { id: a.clone() }).unwrap();
+        assert!(v.state().unwrap().pages[&a].deleted_at.is_none());
+        let r = apply(&v, Change::PurgePage { id: a.clone() }).unwrap();
+        assert_eq!(r["purged"], 2);
+        let st = v.state().unwrap();
+        assert!(st.pages[&a].purged && st.pages[&b].purged && st.pages[&b].body.is_empty() && st.pages[&a].title.is_empty());
+        assert!(st.assets.values().all(|x| x.purged && x.blob.is_empty()));
+        drop(st);
+        assert!(matches!(apply(&v, Change::RestorePage { id: a }), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn asset_names_are_cleaned() {
+        assert_eq!(sanitize_name("..\\..\\evil\u{0}.exe"), "evil.exe");
+        assert_eq!(sanitize_name(""), "file");
+    }
+
+    #[test]
+    fn duplicate_copies_children() {
+        let (_d, v) = test_vault();
+        let a = create(&v, None, "A");
+        create(&v, Some(&a), "Child");
+        let r = apply(&v, Change::DuplicatePage { id: a }).unwrap();
+        let nid = r["id"].as_str().unwrap();
+        let st = v.state().unwrap();
+        assert_eq!(st.pages[nid].title, "A (copy)");
+        assert_eq!(st.pages.values().filter(|p| p.parent.as_deref() == Some(nid)).count(), 1);
+    }
+
+    #[test]
+    fn database_gets_default_columns_and_checks_schema() {
+        let (_d, v) = test_vault();
+        let r = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Tasks".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap();
+        let id = r["id"].as_str().unwrap().to_string();
+        assert_eq!(v.state().unwrap().pages[&id].schema.len(), 4);
+        let mut bad = default_schema();
+        bad[1].id = "status".into();
+        assert!(apply(&v, Change::UpdatePage { id, patch: PagePatch { schema: Some(bad), ..Default::default() } }).is_err());
+    }
+}

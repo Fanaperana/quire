@@ -1,0 +1,246 @@
+//! Reads over the in-memory index: the page tree, search, backlinks, tasks, recent pages.
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::model::{Page, PageKind, PropKind};
+use crate::tasks::{self, Task};
+use crate::vault::State;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PageSummary {
+    pub id: String,
+    pub parent: Option<String>,
+    pub kind: PageKind,
+    pub title: String,
+    pub icon: Option<String>,
+    pub order: f64,
+    pub favorite: bool,
+    pub updated_at: String,
+    pub created_at: String,
+    pub deleted_at: Option<String>,
+    pub children: usize,
+}
+
+fn summary(st: &State, p: &Page) -> PageSummary {
+    PageSummary {
+        id: p.id.clone(),
+        parent: p.parent.clone(),
+        kind: p.kind,
+        title: p.title.clone(),
+        icon: p.icon.clone(),
+        order: p.order,
+        favorite: p.favorite,
+        updated_at: p.updated_at.clone(),
+        created_at: p.created_at.clone(),
+        deleted_at: p.deleted_at.clone(),
+        children: st.pages.values().filter(|c| c.parent.as_deref() == Some(p.id.as_str()) && visible(st, c)).count(),
+    }
+}
+
+/// Not purged, not trashed, and no ancestor trashed.
+pub fn visible(st: &State, p: &Page) -> bool {
+    let mut cur = Some(p);
+    let mut hops = 0;
+    while let Some(c) = cur {
+        if c.purged || c.deleted_at.is_some() || hops > 256 {
+            return false;
+        }
+        cur = c.parent.as_deref().and_then(|id| st.pages.get(id));
+        hops += 1;
+    }
+    true
+}
+
+fn is_db_row(st: &State, p: &Page) -> bool {
+    p.parent.as_deref().and_then(|id| st.pages.get(id)).is_some_and(|d| d.kind == PageKind::Database)
+}
+
+/// The sidebar tree: every visible page that is not a database row.
+pub fn tree(st: &State) -> Vec<PageSummary> {
+    let mut v: Vec<PageSummary> = st.pages.values().filter(|p| visible(st, p) && !is_db_row(st, p)).map(|p| summary(st, p)).collect();
+    v.sort_by(|a, b| a.order.total_cmp(&b.order).then_with(|| a.title.cmp(&b.title)));
+    v
+}
+
+/// The rows of a database, in order.
+pub fn rows(st: &State, db: &str) -> Vec<Page> {
+    let mut v: Vec<Page> = st.pages.values().filter(|p| p.parent.as_deref() == Some(db) && visible(st, p)).cloned().collect();
+    v.sort_by(|a, b| a.order.total_cmp(&b.order));
+    v
+}
+
+/// Ids of a page and every page below it.
+pub fn subtree(st: &State, id: &str) -> Vec<String> {
+    if !st.pages.contains_key(id) {
+        return vec![];
+    }
+    let mut out = vec![id.to_string()];
+    let mut i = 0;
+    while i < out.len() {
+        let cur = out[i].clone();
+        let kids: Vec<String> = st.pages.values().filter(|p| p.parent.as_deref() == Some(cur.as_str()) && !p.purged && !out.contains(&p.id)).map(|p| p.id.clone()).collect();
+        out.extend(kids);
+        i += 1;
+    }
+    out
+}
+
+/// The chain from the top level down to the page, for breadcrumbs.
+pub fn path(st: &State, id: &str) -> Vec<PageSummary> {
+    let mut out = Vec::new();
+    let mut cur = st.pages.get(id);
+    while let Some(p) = cur {
+        if out.len() > 256 {
+            break;
+        }
+        out.push(summary(st, p));
+        cur = p.parent.as_deref().and_then(|x| st.pages.get(x));
+    }
+    out.reverse();
+    out
+}
+
+pub fn trash(st: &State) -> Vec<PageSummary> {
+    let mut v: Vec<PageSummary> = st.pages.values().filter(|p| p.deleted_at.is_some() && !p.purged).map(|p| summary(st, p)).collect();
+    v.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
+    v
+}
+
+pub fn recent(st: &State, n: usize) -> Vec<PageSummary> {
+    let mut v: Vec<&Page> = st.pages.values().filter(|p| visible(st, p)).collect();
+    v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    v.into_iter().take(n).map(|p| summary(st, p)).collect()
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Hit {
+    pub page: PageSummary,
+    pub snippet: String,
+    pub score: u32,
+}
+
+/// Case-insensitive search over titles and bodies; every word must match somewhere.
+pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
+    let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return vec![];
+    }
+    let mut hits: Vec<Hit> = Vec::new();
+    for p in st.pages.values().filter(|p| visible(st, p)) {
+        let title = p.title.to_lowercase();
+        let body = p.body.to_lowercase();
+        let mut score = 0;
+        let mut ok = true;
+        for w in &words {
+            if title.starts_with(w.as_str()) {
+                score += 30;
+            } else if title.contains(w.as_str()) {
+                score += 20;
+            } else if body.contains(w.as_str()) {
+                score += 1 + body.matches(w.as_str()).count().min(9) as u32;
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok {
+            hits.push(Hit { page: summary(st, p), snippet: snippet(&p.body, &words[0]), score });
+        }
+    }
+    hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.page.updated_at.cmp(&a.page.updated_at)));
+    hits.truncate(limit);
+    hits
+}
+
+fn snippet(body: &str, word: &str) -> String {
+    let line = body.lines().find(|l| l.to_lowercase().contains(word)).or_else(|| body.lines().find(|l| !l.trim().is_empty())).unwrap_or("");
+    let l = line.trim().trim_start_matches(['#', '-', '*', '>', ' ']);
+    l.chars().take(160).collect()
+}
+
+/// Pages that link to `id` with `[[page:id…]]` or `[[Title]]`.
+pub fn backlinks(st: &State, id: &str) -> Vec<PageSummary> {
+    let Some(target) = st.pages.get(id) else { return vec![] };
+    let by_id = format!("[[page:{id}");
+    let by_title = format!("[[{}]]", target.title);
+    let mut v: Vec<PageSummary> = st
+        .pages
+        .values()
+        .filter(|p| p.id != id && visible(st, p) && (p.body.contains(&by_id) || (!target.title.is_empty() && p.body.contains(&by_title))))
+        .map(|p| summary(st, p))
+        .collect();
+    v.sort_by(|a, b| a.title.cmp(&b.title));
+    v
+}
+
+/// Every task in the vault: checklist items, plus database rows that have a status and a date.
+pub fn all_tasks(st: &State) -> Vec<Task> {
+    let mut out = Vec::new();
+    for p in st.pages.values().filter(|p| visible(st, p)) {
+        out.extend(tasks::extract(&p.id, &p.title, &p.body));
+        if let Some(db) = p.parent.as_deref().and_then(|d| st.pages.get(d)).filter(|d| d.kind == PageKind::Database) {
+            let status = db.schema.iter().find(|c| c.kind == PropKind::Status).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
+            let due = db.schema.iter().find(|c| c.kind == PropKind::Date).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
+            if let (Some(status), Some(due)) = (status, due) {
+                let prio = db.schema.iter().find(|c| c.name.eq_ignore_ascii_case("priority")).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str).map(str::to_lowercase);
+                out.push(Task { page: p.id.clone(), page_title: db.title.clone(), line: None, text: p.title.clone(), done: status.eq_ignore_ascii_case("done"), due: Some(due.chars().take(10).collect()), priority: prio, tags: vec![] });
+            }
+        }
+    }
+    out.sort_by(|a, b| (a.due.is_none(), &a.due, &a.page_title, a.line).cmp(&(b.due.is_none(), &b.due, &b.page_title, b.line)));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::change::{Change, apply};
+    use crate::vault::test_vault;
+
+    fn mk(v: &crate::Vault, parent: Option<&str>, kind: PageKind, title: &str, body: &str) -> String {
+        apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn tree_hides_rows_and_trashed_subtrees() {
+        let (_d, v) = test_vault();
+        let a = mk(&v, None, PageKind::Page, "A", "");
+        let b = mk(&v, Some(&a), PageKind::Page, "B", "- [ ] hidden later");
+        let db = mk(&v, None, PageKind::Database, "Projects", "");
+        mk(&v, Some(&db), PageKind::Page, "Row", "");
+        let st = v.state().unwrap();
+        assert_eq!(tree(&st).len(), 3);
+        assert_eq!(rows(&st, &db).len(), 1);
+        drop(st);
+        apply(&v, Change::TrashPage { id: a.clone() }).unwrap();
+        let st = v.state().unwrap();
+        assert_eq!(tree(&st).iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), vec!["Projects"]);
+        assert!(all_tasks(&st).is_empty());
+        assert_eq!(subtree(&st, &a), vec![a.clone(), b]);
+    }
+
+    #[test]
+    fn search_backlinks_and_db_tasks() {
+        let (_d, v) = test_vault();
+        let a = mk(&v, None, PageKind::Page, "Roadmap", "Q1 launch");
+        mk(&v, None, PageKind::Page, "Notes", &format!("see [[page:{a}|Roadmap]] about launch"));
+        mk(&v, None, PageKind::Page, "Other", "[[Roadmap]]");
+        let st = v.state().unwrap();
+        let h = search(&st, "roadmap", 10);
+        assert_eq!(h[0].page.title, "Roadmap");
+        assert_eq!(search(&st, "launch q1", 10).len(), 1);
+        assert_eq!(backlinks(&st, &a).len(), 2);
+        drop(st);
+        let db = mk(&v, None, PageKind::Database, "Work", "");
+        let mut props = BTreeMap::new();
+        props.insert("status".to_string(), serde_json::json!("In progress"));
+        props.insert("due".to_string(), serde_json::json!("2026-12-20"));
+        props.insert("priority".to_string(), serde_json::json!("High"));
+        apply(&v, Change::CreatePage { parent: Some(db), kind: PageKind::Page, title: "Ship v1".into(), icon: None, body: String::new(), props, schema: vec![] }).unwrap();
+        let t = all_tasks(&v.state().unwrap());
+        assert_eq!((t.len(), t[0].text.as_str(), t[0].priority.as_deref(), t[0].done), (1, "Ship v1", Some("high"), false));
+    }
+}
