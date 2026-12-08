@@ -2,7 +2,8 @@
 // properties of a row page.
 import { Calendar, CheckSquare, CircleDot, Hash, Link2, List, Tags, Type, User, X, type LucideIcon } from 'lucide-react';
 import { Popover } from 'radix-ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { DatePicker } from '@/components/calendar';
 import { Pill } from '@/components/ui';
 import type { Hue, PropDef, PropKind, PropValue, SelectOption } from '@/lib/api';
 import { HUES } from '@/lib/icons';
@@ -90,24 +91,24 @@ export function PropEditor({ def, value, onChange, onOptions, className }: { def
 
 /** Shows "15 Dec 2026"; the native picker opens on click. */
 function DateValue({ def, value, onChange, className }: { def: PropDef; value: PropValue | undefined; onChange(v: PropValue): void; className: string }) {
-  const input = useRef<HTMLInputElement>(null);
   const v = typeof value === 'string' ? value.slice(0, 10) : '';
   return (
     <div className="group/date relative min-w-0">
-      <button aria-label={def.name} className={cn(className, 'pr-6')} onClick={() => input.current?.showPicker()}>
-        {v ? <PropValueView def={def} value={v} /> : <span className="text-faint">Empty</span>}
-      </button>
+      <DatePicker value={v || null} onChange={(d) => onChange(d)}>
+        <button aria-label={def.name} className={cn(className, 'pr-6 data-[state=open]:bg-hover')}>
+          {v ? <PropValueView def={def} value={v} /> : <span className="text-faint">Empty</span>}
+        </button>
+      </DatePicker>
       {v && (
-        <span
-          role="button"
+        <button
+          type="button"
           aria-label={`Clear ${def.name}`}
           onClick={() => onChange(null)}
           className="absolute right-1 top-1.5 hidden rounded p-0.5 text-faint hover:bg-accent hover:text-foreground group-hover/date:block"
         >
           <X className="size-3.5" />
-        </span>
+        </button>
       )}
-      <input ref={input} type="date" tabIndex={-1} aria-hidden value={v} onChange={(e) => onChange(e.target.value || null)} className="pointer-events-none absolute bottom-0 left-0 h-0 w-0 opacity-0" />
     </div>
   );
 }

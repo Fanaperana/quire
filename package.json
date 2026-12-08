@@ -41,6 +41,7 @@
     "lucide-react": "^1.89.0",
     "radix-ui": "^1.8.4",
     "react": "^19",
+    "react-day-picker": "^9",
     "react-dom": "^19",
     "tailwind-merge": "^3.7.3"
   },

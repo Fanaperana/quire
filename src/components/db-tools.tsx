@@ -2,6 +2,7 @@
 // database's `view`, so every place that shows the database (its page, inline blocks) agrees.
 import { Eye, EyeOff, Filter, Plus, X } from 'lucide-react';
 import { Popover } from 'radix-ui';
+import { DateField } from '@/components/calendar';
 import { KIND_ICON } from '@/components/props';
 import { Button, Select } from '@/components/ui';
 import type { DbFilter, DbView, Page, PropDef, PropValue } from '@/lib/api';
@@ -156,10 +157,12 @@ export function FilterButton({ db, view, setView }: { db: Page; view: DbView; se
                           </option>
                         ))}
                       </Select>
+                    ) : col?.kind === 'date' ? (
+                      <DateField label="Value" value={f.value || null} onChange={(d) => update(i, { value: d ?? '' })} className="h-7 min-w-0 flex-1" />
                     ) : (
                       <input
                         aria-label="Value"
-                        type={col?.kind === 'date' ? 'date' : col?.kind === 'number' ? 'number' : 'text'}
+                        type={col?.kind === 'number' ? 'number' : 'text'}
                         value={f.value ?? ''}
                         onChange={(e) => update(i, { value: e.target.value })}
                         className="h-7 min-w-0 flex-1 rounded-md border border-input bg-card px-2 outline-none focus:border-ring [color-scheme:light] dark:[color-scheme:dark]"
