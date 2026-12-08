@@ -84,12 +84,19 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let tmp = path.with_file_name(format!("{file_name}.{}.tmp", hex::encode(crypto::random_bytes::<6>())));
-    let result = (|| {
+    let result = (|| -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, path)
+        std::fs::rename(&tmp, path)?;
+        // On Unix the rename itself is durable only once its folder is flushed too. (Windows
+        // cannot open a folder this way, and its rename is journaled by NTFS.)
+        #[cfg(unix)]
+        if let Some(parent) = path.parent() {
+            std::fs::File::open(parent)?.sync_all()?;
+        }
+        Ok(())
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
