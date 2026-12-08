@@ -21,6 +21,10 @@ Notion's structure without giving the text to a cloud.
   preview card with the page's place, properties and first lines.
 - **Pages in pages.** A sidebar tree you can drag to reorder or nest, favorites, duplicate, trash
   with restore, and delete for good.
+- **Tags.** Any page can have tags (under its title: pick an existing one or type a new one).
+  The Tags screen and the sidebar's Tags section filter pages by one or more tags (pages must have
+  all of them) and list open tasks with the same `#tags`. Rename or remove a tag across the vault;
+  search with `#tag` in Ctrl/⌘ K. Agents can read and set tags over MCP.
 - **Editor.** Markdown that formats as you type; the marks show only on the line you are editing.
   `/` opens a block menu (headings, lists, checklists, code, tables, callouts, a new sub-page, a
   new database, attach a file). `[[` links another page and can create one; links show as chips and
@@ -123,9 +127,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-38 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
+40 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
 search and backlinks, agent token scopes, every MCP tool, and two devices syncing through a folder
-and through a live server, task rescheduling, and the example workspace (every link and inline
+and through a live server, task rescheduling, tags (normalising, rename and merge, `#tag` search, over MCP), and the example workspace (every link and inline
 database in it points at a real page). The UI was tested by hand through the Tauri MCP bridge: creating,
 unlocking (passphrase and recovery key), editing, `/` and `[[`, ticking tasks, databases (table,
 board drag, row pages), attachments, trash, search, agent tokens and auto-lock.
