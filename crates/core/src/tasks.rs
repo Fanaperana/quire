@@ -96,9 +96,47 @@ pub fn set_done(body: &str, line: usize, done: bool) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
+/// Set, move or remove the `@date` of the checklist item on `line`.
+pub fn set_due(body: &str, line: usize, due: Option<&str>) -> Result<String> {
+    if let Some(d) = due
+        && !is_date(d)
+    {
+        return Err(Error::Invalid(format!("{d} is not a date (YYYY-MM-DD)")));
+    }
+    let mut lines: Vec<String> = body.split('\n').map(String::from).collect();
+    let l = lines.get_mut(line).ok_or_else(|| Error::Invalid("that task is no longer there".into()))?;
+    if parse_line(l).is_none() {
+        return Err(Error::Invalid("that task is no longer there".into()));
+    }
+    let cr = l.ends_with('\r');
+    let core = l.trim_end_matches('\r');
+    let indent = &core[..core.len() - core.trim_start().len()];
+    // Drop every `@date` word, then add the new one at the end.
+    let kept: Vec<&str> = core.trim_start().split(' ').filter(|w| !w.strip_prefix('@').is_some_and(is_date)).collect();
+    let mut out = format!("{indent}{}", kept.join(" ").trim_end());
+    if let Some(d) = due {
+        out.push_str(&format!(" @{d}"));
+    }
+    if cr {
+        out.push('\r');
+    }
+    *l = out;
+    Ok(lines.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_due_moves_adds_and_removes() {
+        let body = "x\n  - [ ] Pay @2026-01-01 rent !high\r\n- [ ] Call";
+        assert_eq!(set_due(body, 1, Some("2026-02-03")).unwrap(), "x\n  - [ ] Pay rent !high @2026-02-03\r\n- [ ] Call");
+        assert_eq!(set_due(body, 2, Some("2026-02-03")).unwrap(), "x\n  - [ ] Pay @2026-01-01 rent !high\r\n- [ ] Call @2026-02-03");
+        assert_eq!(set_due(body, 1, None).unwrap(), "x\n  - [ ] Pay rent !high\r\n- [ ] Call");
+        assert!(set_due(body, 0, None).is_err());
+        assert!(set_due(body, 2, Some("soon")).is_err());
+    }
 
     #[test]
     fn parses_items_and_meta() {

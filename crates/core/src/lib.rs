@@ -8,6 +8,7 @@ pub mod blobs;
 pub mod change;
 pub mod crypto;
 pub mod error;
+pub mod examples;
 pub mod keyfile;
 pub mod model;
 pub mod query;

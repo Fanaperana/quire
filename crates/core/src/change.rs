@@ -63,6 +63,12 @@ pub enum Change {
         line: usize,
         done: bool,
     },
+    /// Set or clear the `@date` of the checklist item on `line`.
+    SetTaskDue {
+        page: String,
+        line: usize,
+        due: Option<String>,
+    },
     AddAsset {
         name: String,
         mime: String,
@@ -83,6 +89,7 @@ impl Change {
             Change::RestorePage { .. } => "page.restore",
             Change::PurgePage { .. } => "page.purge",
             Change::SetTask { .. } => "task.set",
+            Change::SetTaskDue { .. } => "task.due",
             Change::AddAsset { .. } => "asset.add",
         }
     }
@@ -209,6 +216,13 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
         Change::SetTask { page: pid, line, done } => {
             let mut p = live_page(v, &pid)?;
             p.body = crate::tasks::set_done(&p.body, line, done)?;
+            touch(v, &mut p);
+            save(v, Object::Page(p))?;
+            (Some(pid), Value::Null)
+        }
+        Change::SetTaskDue { page: pid, line, due } => {
+            let mut p = live_page(v, &pid)?;
+            p.body = crate::tasks::set_due(&p.body, line, due.as_deref())?;
             touch(v, &mut p);
             save(v, Object::Page(p))?;
             (Some(pid), Value::Null)
