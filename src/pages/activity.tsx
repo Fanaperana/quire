@@ -25,6 +25,8 @@ export const OPS: Record<string, string> = {
   'passphrase.change': 'Changed the passphrase',
   'token.create': 'Created the agent token',
   'token.revoke': 'Revoked the agent token',
+  'tag.rename': 'Renamed the tag',
+  'tag.remove': 'Removed the tag',
   'sync.run': 'Synced',
   'sync.configure': 'Set up sync',
   'sync.disconnect': 'Turned off sync',
@@ -43,7 +45,7 @@ const KINDS: { id: Kind; label: string; icon: typeof Activity }[] = [
 
 function kindOf(e: AuditEntry): Kind[] {
   const k: Kind[] = ['all'];
-  if (e.op.startsWith('page.')) k.push('pages');
+  if (e.op.startsWith('page.') || e.op.startsWith('tag.')) k.push('pages');
   if (e.op.startsWith('task.')) k.push('tasks');
   if (e.op.startsWith('asset.')) k.push('files');
   if (e.by) k.push('agents');
@@ -77,7 +79,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
 export function usePageNames(entries: AuditEntry[] | null) {
   const { version } = useApp();
   const [names, setNames] = useState<Map<string, PageSummary>>(new Map());
-  const key = useMemo(() => [...new Set((entries ?? []).filter((e) => e.target && !e.op.startsWith('token.')).map((e) => e.target!))].sort().join(','), [entries]);
+  const key = useMemo(() => [...new Set((entries ?? []).filter((e) => e.target && !e.op.startsWith('token.') && !e.op.startsWith('tag.')).map((e) => e.target!))].sort().join(','), [entries]);
   useEffect(() => {
     if (!key) return;
     let live = true;
@@ -99,6 +101,7 @@ export function ActivityLine({ run, compact, names }: { run: Run; compact?: bool
   const e = run.first;
   const page = e.target ? names.get(e.target) : undefined;
   const isToken = e.op.startsWith('token.');
+  const isTag = e.op.startsWith('tag.');
   return (
     <div className="flex h-8 items-center gap-2 rounded-md px-2 text-[13px] hover:bg-hover">
       <span className="min-w-0 flex-1 truncate">
@@ -115,8 +118,8 @@ export function ActivityLine({ run, compact, names }: { run: Run; compact?: bool
               <span className="truncate">{page.title || 'Untitled'}</span>
             </button>
           )
-        ) : isToken && e.target ? (
-          <span className="ml-1.5 font-medium">{e.target}</span>
+        ) : (isToken || isTag) && e.target ? (
+          <span className="ml-1.5 font-medium">{isTag ? `#${e.target}` : e.target}</span>
         ) : e.target && e.op.startsWith('page') ? (
           <span className="ml-1.5 text-faint">a deleted page</span>
         ) : null}
