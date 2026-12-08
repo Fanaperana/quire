@@ -27,21 +27,27 @@ pub type Shared = Arc<RwLock<Option<Arc<Vault>>>>;
 const PROTOCOL: &str = "2025-06-18";
 const MAX_BODY: usize = 2 * 1024 * 1024;
 
+/// Called after a tool changed the vault, so the app can refresh its window.
+pub type OnChange = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 struct AppState {
     vault: Shared,
     port: u16,
+    on_change: OnChange,
 }
 
-pub fn router(vault: Shared, port: u16) -> Router {
-    Router::new().route("/mcp", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED })).with_state(AppState { vault, port })
+pub fn router(vault: Shared, port: u16, on_change: OnChange) -> Router {
+    Router::new().route("/mcp", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED })).with_state(AppState { vault, port, on_change })
 }
 
 /// Bind on 127.0.0.1 and serve until the task is dropped or aborted.
-pub async fn serve(vault: Shared, port: u16) -> std::io::Result<()> {
+pub async fn serve(vault: Shared, port: u16, on_change: OnChange) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
-    axum::serve(listener, router(vault, port)).await
+    axum::serve(listener, router(vault, port, on_change)).await
 }
+
+const WRITE_TOOLS: &[&str] = &["create_page", "update_page", "set_task", "add_row", "update_row", "trash_page"];
 
 fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
@@ -90,7 +96,11 @@ async fn handle(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<
         _ => return denied(),
     };
     let params = req.get("params").cloned().unwrap_or(Value::Null);
+    let wrote = method == "tools/call" && params.get("name").and_then(Value::as_str).is_some_and(|n| WRITE_TOOLS.contains(&n));
     let out = tokio::task::spawn_blocking(move || dispatch(&vault, &token, &method, &params)).await;
+    if wrote && matches!(&out, Ok(Ok(r)) if r["isError"] == false) {
+        (st.on_change)();
+    }
     let body = match out {
         Ok(Ok(result)) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Ok(Err((code, msg))) => rpc_error(&id, code, &msg),

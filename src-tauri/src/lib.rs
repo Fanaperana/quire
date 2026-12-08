@@ -490,7 +490,11 @@ fn start_mcp(app: &AppHandle) {
     let shared = st.vault.clone();
     let handle = app.clone();
     let task = tauri::async_runtime::spawn(async move {
-        if let Err(err) = quire_mcp::serve(shared, s.mcp_port).await {
+        let notify = handle.clone();
+        let on_change: quire_mcp::OnChange = Arc::new(move || {
+            let _ = notify.emit("vault-changed", ());
+        });
+        if let Err(err) = quire_mcp::serve(shared, s.mcp_port, on_change).await {
             let st = handle.state::<AppState>();
             if let Ok(mut m) = st.mcp_error.lock() {
                 *m = Some(format!("cannot listen on port {}: {err}", s.mcp_port));
