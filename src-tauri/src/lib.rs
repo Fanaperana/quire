@@ -24,7 +24,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use settings::{AppSettings, Settings, Workspace};
 
 pub struct AppState {
-    pub vault: RwLock<Option<Arc<Vault>>>,
+    /// Shared with the MCP server, which answers only while this holds a vault.
+    pub vault: quire_mcp::Shared,
+    mcp_error: Mutex<Option<String>>,
     settings: Mutex<Settings>,
     last_activity: Mutex<Instant>,
     /// Serializes unlock, lock and the auto-lock decision.
@@ -457,8 +459,83 @@ fn settings_get(st: State<AppState>) -> Res<AppSettings> {
 }
 
 #[tauri::command]
-fn settings_set(st: State<AppState>, settings: AppSettings) -> Res<()> {
-    st.settings.lock().map_err(e)?.set_app(settings).map_err(e)
+fn settings_set(app: AppHandle, st: State<AppState>, settings: AppSettings) -> Res<()> {
+    if settings.mcp_port < 1024 {
+        return Err("choose a port from 1024 to 65535".into());
+    }
+    let old = st.settings.lock().map_err(e)?.app();
+    st.settings.lock().map_err(e)?.set_app(settings.clone()).map_err(e)?;
+    if old.mcp_enabled != settings.mcp_enabled || old.mcp_port != settings.mcp_port {
+        start_mcp(&app);
+    }
+    Ok(())
+}
+
+/* Agents (MCP) --------------------------------------------------------------- */
+
+static MCP_TASK: Mutex<Option<tauri::async_runtime::JoinHandle<()>>> = Mutex::new(None);
+
+fn start_mcp(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let s = st.settings.lock().map(|s| s.app()).unwrap_or_default();
+    if let Some(old) = MCP_TASK.lock().ok().and_then(|mut t| t.take()) {
+        old.abort();
+    }
+    if let Ok(mut err) = st.mcp_error.lock() {
+        *err = None;
+    }
+    if !s.mcp_enabled {
+        return;
+    }
+    let shared = st.vault.clone();
+    let handle = app.clone();
+    let task = tauri::async_runtime::spawn(async move {
+        if let Err(err) = quire_mcp::serve(shared, s.mcp_port).await {
+            let st = handle.state::<AppState>();
+            if let Ok(mut m) = st.mcp_error.lock() {
+                *m = Some(format!("cannot listen on port {}: {err}", s.mcp_port));
+            }
+        }
+    });
+    if let Ok(mut t) = MCP_TASK.lock() {
+        *t = Some(task);
+    }
+}
+
+#[derive(Serialize)]
+struct McpInfo {
+    enabled: bool,
+    port: u16,
+    url: String,
+    error: Option<String>,
+}
+
+#[tauri::command]
+fn mcp_info(st: State<AppState>) -> Res<McpInfo> {
+    let s = st.settings.lock().map_err(e)?.app();
+    Ok(McpInfo { enabled: s.mcp_enabled, port: s.mcp_port, url: format!("http://127.0.0.1:{}/mcp", s.mcp_port), error: st.mcp_error.lock().map_err(e)?.clone() })
+}
+
+#[tauri::command]
+fn tokens_list(st: State<AppState>) -> Res<Vec<quire_core::tokens::TokenInfo>> {
+    quire_core::tokens::list(&*st.vault()?).map_err(e)
+}
+
+#[derive(Serialize)]
+struct NewToken {
+    info: quire_core::tokens::TokenInfo,
+    secret: String,
+}
+
+#[tauri::command]
+fn token_create(st: State<AppState>, name: String, root: Option<String>, write: bool) -> Res<NewToken> {
+    let (info, secret) = quire_core::tokens::create(&*st.vault()?, &name, quire_core::tokens::Scope { root, write }).map_err(e)?;
+    Ok(NewToken { info, secret })
+}
+
+#[tauri::command]
+fn token_revoke(st: State<AppState>, id: String) -> Res<()> {
+    quire_core::tokens::revoke(&*st.vault()?, &id).map_err(e)
 }
 
 /// Called by the UI on user input so a person reading a page is not locked out.
@@ -517,13 +594,15 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             app.manage(AppState {
-                vault: RwLock::new(None),
+                vault: Arc::new(RwLock::new(None)),
+                mcp_error: Mutex::new(None),
                 settings: Mutex::new(Settings::load(&dir)),
                 last_activity: Mutex::new(Instant::now()),
                 transition: Mutex::new(()),
                 syncing: AtomicBool::new(false),
                 last_sync: Mutex::new(None),
             });
+            start_mcp(app.handle());
             start_timers(app.handle().clone());
             Ok(())
         })
@@ -561,6 +640,10 @@ pub fn run() {
             sync_now,
             settings_get,
             settings_set,
+            mcp_info,
+            tokens_list,
+            token_create,
+            token_revoke,
             touch,
         ])
         .run(tauri::generate_context!())

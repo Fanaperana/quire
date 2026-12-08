@@ -21,11 +21,14 @@ pub struct AppSettings {
     pub auto_lock_minutes: u32,
     /// Sync every this many minutes when a remote is set. 0 = only by hand.
     pub sync_minutes: u32,
+    /// Serve the MCP server for agents on 127.0.0.1.
+    pub mcp_enabled: bool,
+    pub mcp_port: u16,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        AppSettings { auto_lock_minutes: 15, sync_minutes: 5 }
+        AppSettings { auto_lock_minutes: 15, sync_minutes: 5, mcp_enabled: true, mcp_port: 47834 }
     }
 }
 

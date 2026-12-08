@@ -3223,6 +3223,7 @@ name = "quire-app"
 version = "0.1.0"
 dependencies = [
  "quire-core",
+ "quire-mcp",
  "serde",
  "serde_json",
  "tauri",
