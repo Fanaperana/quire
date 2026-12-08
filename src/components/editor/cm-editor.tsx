@@ -14,6 +14,7 @@ import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/sea
 import { EditorState, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, dropCursor, keymap, placeholder as cmPlaceholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { api, assetUrl, type PageSummary } from '@/lib/api';
 import { rankGroups } from './link-rank';
@@ -218,6 +219,7 @@ function preview(view: EditorView): DecorationSet {
   };
   const codeRanges: [number, number][] = [];
   const taskLines = new Set<number>();
+  const linkMarks: Range<Decoration>[] = [];
 
   for (const { from, to } of view.visibleRanges) {
     syntaxTree(state).iterate({
@@ -245,6 +247,19 @@ function preview(view: EditorView): DecorationSet {
         } else if (name === 'HorizontalRule' && !isActive) out.push(Decoration.replace({ widget: new RuleWidget() }).range(node.from, node.to));
         else if (name === 'TaskMarker') taskLines.add(ln.from);
         if (isActive) return;
+        if (name === 'Link') {
+          // [label](url): show only the label, styled as a link that opens in the browser.
+          const url = node.node.getChild('URL');
+          const marks = node.node.getChildren('LinkMark');
+          if (url && marks.length >= 2) {
+            const href = state.doc.sliceString(url.from, url.to);
+            for (const m of marks) if (m.from >= marks[1]!.from) out.push(hidden.range(m.from, m.to));
+            out.push(hidden.range(marks[0]!.from, marks[0]!.to));
+            out.push(hidden.range(url.from, url.to));
+            linkMarks.push(Decoration.mark({ class: 'pg-link', attributes: { 'data-href': href, title: href } }).range(marks[0]!.to, marks[1]!.from));
+          }
+          return;
+        }
         if (name === 'HeaderMark') out.push(hidden.range(node.from, Math.min(ln.to, node.to + 1)));
         else if (name === 'EmphasisMark' || name === 'CodeMark' || name === 'StrikethroughMark') out.push(hidden.range(node.from, node.to));
         else if (name === 'QuoteMark') out.push(hidden.range(node.from, Math.min(ln.to, node.to + 1)));
@@ -296,7 +311,7 @@ function preview(view: EditorView): DecorationSet {
     if (replaces) last = r.to;
     clean.push(r);
   }
-  return Decoration.set([...clean, ...marks], true);
+  return Decoration.set([...clean, ...marks, ...linkMarks], true);
 }
 
 const previewPlugin = ViewPlugin.fromClass(
@@ -530,6 +545,12 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       keymap.of([indentWithTab, ...completionKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
       EditorView.domEventHandlers({
         mousedown(e) {
+          const link = (e.target as HTMLElement).closest<HTMLElement>('.pg-link');
+          if (link?.dataset.href && /^(https?:|mailto:)/i.test(link.dataset.href)) {
+            e.preventDefault();
+            void openUrl(link.dataset.href);
+            return true;
+          }
           const chip = (e.target as HTMLElement).closest<HTMLElement>('.pg-chip');
           if (!chip?.dataset.id) return false;
           e.preventDefault();

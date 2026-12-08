@@ -1,14 +1,15 @@
-Quire keeps your notes, documents and tasks in an encrypted vault on this computer. Nothing leaves it unless you turn on sync, and sync only ever moves encrypted files.
+Quire keeps your notes, documents and tasks in an encrypted vault on this computer. Every page and file is encrypted on disk; nothing leaves this computer.
 
 ## Writing
 
 Type Markdown and it formats as you go, like Obsidian. Press `/` on an empty line for blocks, and `[[` to link another page.
 
 - **Bold**, *italic*, `code`, ~~strike~~ and [links](https://example.com)
+- Paste or drop images and files: they are encrypted into the vault
 - Headings with `#`, quotes with `>`, rules with `---`
 
 {% callout type="note" title="Markdoc blocks" %}
-Callouts, columns and other blocks are Markdoc tags. Click into this block to see its source.
+Callouts are Markdoc tags. Click into this block to see its source, or press `/` and pick Callout.
 {% /callout %}
 
 ## Tasks

@@ -253,7 +253,7 @@ function Recovery({ recoveryKey, onDone }: { recoveryKey: string; onDone(): void
         </Button>
       </div>
       <div className="mb-4 flex items-start gap-2 rounded-md bg-amber-soft p-2 text-[12.5px] text-amber">
-        <TriangleAlert className="mt-px size-4 shrink-0" /> Without the passphrase or this key, nobody can open the vault. Not even us.
+        <TriangleAlert className="mt-px size-4 shrink-0" /> Without the passphrase or this key, nobody can open the vault, and there is no reset.
       </div>
       <label className="mb-3 flex items-center gap-2 text-[13px]">
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-4 accent-[var(--signal)]" />I saved the recovery key

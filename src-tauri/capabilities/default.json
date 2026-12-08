@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Quire commands and events, and the open/save dialogs. No shell, no general file system access, no HTTP plugin.",
+  "description": "Quire commands and events, the open/save dialogs, and opening web links in the browser. No shell, no general file system access, no HTTP plugin.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save"]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "opener:default"]
 }

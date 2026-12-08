@@ -1,7 +1,7 @@
 // The sidebar's page tree: expand, add a sub-page, a row menu, and drag to move or reorder.
 import { ChevronRight, Copy, CornerLeftUp, MoreHorizontal, Plus, Star, StarOff, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import type { PageSummary } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
@@ -41,6 +41,18 @@ export function PageTree() {
   }, [tree]);
 
   const activeId = route.name === 'page' ? route.id : null;
+
+  // Open the folders above the page being viewed, so it shows in the tree.
+  useEffect(() => {
+    if (!activeId) return;
+    let cur = tree.find((p) => p.id === activeId);
+    while (cur?.parent) {
+      const parent = cur.parent;
+      if (!open.has(parent)) toggle(parent, true);
+      cur = tree.find((p) => p.id === parent);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId, tree]);
 
   const isInside = (id: string, ancestor: string) => {
     let cur = tree.find((p) => p.id === id);

@@ -8,7 +8,7 @@ import { Tip } from '@/components/ui';
 import { api, type Hit, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
-import { modKey } from '@/lib/utils';
+import { modKey, plural } from '@/lib/utils';
 import { HomeScreen } from '@/pages/home';
 import { LockScreen } from '@/pages/lock';
 import { PageScreen } from '@/pages/page';
@@ -89,7 +89,7 @@ function Shell() {
         header={
           <WorkspaceHeader
             name={info.name}
-            detail={`${info.pages} pages · encrypted`}
+            detail={`${plural(info.pages, 'page')} · encrypted`}
             icon={NotebookPen}
             menu={[
               { label: 'Settings', icon: Settings, onSelect: () => go({ name: 'settings' }) },

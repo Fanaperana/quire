@@ -14,7 +14,7 @@
   overflow: visible;
 }
 .page-cm .cm-content {
-  padding: 4px 0 30vh;
+  padding: 4px 0 12vh;
   caret-color: var(--signal);
 }
 .page-cm .cm-line {
@@ -369,4 +369,10 @@
 }
 .pg-chip[data-kind='file'] {
   border-bottom-color: color-mix(in oklch, var(--green) 45%, transparent);
+}
+.page-cm .pg-link {
+  color: var(--signal);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }

@@ -267,7 +267,7 @@ function Board({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: P
         Add a Status or Select column in the table to see a board.
       </Empty>
     );
-  const lanes = [...group.options.map((o) => ({ key: o.name, option: o as SelectOption | null })), { key: '', option: null }];
+  const lanes = [{ key: '', option: null as SelectOption | null }, ...group.options.map((o) => ({ key: o.name, option: o as SelectOption | null }))];
   const cardProps = db.schema.filter((c) => c.id !== group.id && c.kind !== 'text').slice(0, 3);
   return (
     <div>
@@ -297,7 +297,7 @@ function Board({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: P
                 if (row && (row.props[group.id] ?? '') !== key) setProp(row, group.id, key || null);
                 setDragId(null);
               }}
-              className={cn('flex w-64 shrink-0 flex-col gap-1.5 rounded-lg p-1.5', over === key ? 'bg-signal-soft' : 'bg-muted/60')}
+              className={cn('flex w-60 shrink-0 flex-col gap-1.5 rounded-lg p-1.5', over === key ? 'bg-signal-soft' : 'bg-muted/60')}
             >
               <div className="flex h-7 items-center gap-2 px-1">
                 {option ? <Pill tone={option.color}>{option.name}</Pill> : <span className="text-[12px] text-muted-foreground">No {group.name.toLowerCase()}</span>}
