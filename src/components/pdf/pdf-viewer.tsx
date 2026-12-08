@@ -12,10 +12,10 @@ import { Dialog as D } from 'radix-ui';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { api, type AssetInfo } from '@/lib/api';
 import { useToast } from '@/lib/toast';
-import { cn, message } from '@/lib/utils';
+import { cn, message, modKey } from '@/lib/utils';
 import { formatBytes, useSaveAsset } from '../asset-viewer';
 import { Button, Input, Tip } from '../ui';
-import { englishL10n, loadViewer, openPdf } from './pdfjs';
+import { AnnotationMode, PasswordResponses, englishL10n, loadViewer, openPdf } from './pdfjs';
 import { PdfOutline, PdfThumbnails } from './pdf-sidebar';
 import { printPdf } from './pdf-print';
 
@@ -44,6 +44,9 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
   const [find, setFind] = useState({ open: false, query: '', caseSensitive: false, entireWord: false });
   const [matches, setMatches] = useState<{ current: number; total: number; notFound: boolean }>({ current: 0, total: 0, notFound: false });
   const [printing, setPrinting] = useState<number | null>(null);
+  /** A password-protected PDF waits here for the password (`wrong` after a bad one). */
+  const [locked, setLocked] = useState<{ submit(pw: string): void; wrong: boolean } | null>(null);
+  const [password, setPassword] = useState('');
 
   // Load the bytes from memory, then hand them to a pdf.js viewer.
   useEffect(() => {
@@ -54,13 +57,18 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
         const bytes = await api.assetBytes(asset.id);
         const { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } = await loadViewer();
         task = openPdf(bytes);
+        task.onPassword = (submit: (pw: string) => void, reason: number) => {
+          if (live) setLocked({ submit, wrong: reason === PasswordResponses.INCORRECT_PASSWORD });
+        };
         const pdf = await task.promise;
+        setLocked(null);
         if (!live || !container.current || !viewerEl.current) return;
         const bus = new EventBus();
         const links = new PDFLinkService({ eventBus: bus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: 'noopener noreferrer nofollow' });
         const findController = new PDFFindController({ eventBus: bus, linkService: links });
         // The l10n stub has the methods pdf.js calls; its type is internal to pdf.js.
-        const viewer = new PDFViewer({ container: container.current, viewer: viewerEl.current, eventBus: bus, linkService: links, findController, l10n: englishL10n as never });
+        // Form fields show but cannot be typed in: the app has nowhere to keep what is typed.
+        const viewer = new PDFViewer({ container: container.current, viewer: viewerEl.current, eventBus: bus, linkService: links, findController, l10n: englishL10n as never, annotationMode: AnnotationMode.ENABLE });
         links.setViewer(viewer);
         bus.on('pagesinit', () => {
           viewer.currentScaleValue = 'page-width';
@@ -79,7 +87,7 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
         tools.current = { bus, viewer, links };
         setDoc(pdf);
       } catch (e) {
-        if (live) setError(message(e));
+        if (live) setError(`This PDF could not be opened: ${message(e)}`);
       }
     })();
     return () => {
@@ -225,7 +233,7 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
               <span className="text-muted-foreground">of {pages || '…'}</span>
             </div>
             <div className="mx-1 h-5 w-px bg-border" />
-            <Tip label={`Zoom out (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} −)`}>
+            <Tip label={`Zoom out (${modKey} −)`}>
               <Button variant="ghost" size="icon-sm" aria-label="Zoom out" onClick={() => zoomStep(-1)} disabled={!doc}>
                 <Minus />
               </Button>
@@ -253,7 +261,7 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
                 </option>
               ))}
             </select>
-            <Tip label="Zoom in">
+            <Tip label={`Zoom in (${modKey} +)`}>
               <Button variant="ghost" size="icon-sm" aria-label="Zoom in" onClick={() => zoomStep(1)} disabled={!doc}>
                 <Plus />
               </Button>
@@ -264,12 +272,12 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
               </Button>
             </Tip>
             <div className="mx-1 h-5 w-px bg-border" />
-            <Tip label="Find in the PDF">
+            <Tip label={`Find in the PDF (${modKey} F)`}>
               <Button variant={find.open ? 'subtle' : 'ghost'} size="icon-sm" aria-label="Find in the PDF" onClick={() => (find.open ? closeFind() : openFind())} disabled={!doc}>
                 <Search />
               </Button>
             </Tip>
-            <Tip label="Print">
+            <Tip label={`Print (${modKey} P)`}>
               <Button variant="ghost" size="icon-sm" aria-label="Print" onClick={() => void print()} disabled={!doc || printing !== null}>
                 <Printer />
               </Button>
@@ -334,7 +342,27 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
               <div ref={container} className="absolute inset-0 overflow-auto outline-none" tabIndex={0} aria-label="PDF pages">
                 <div ref={viewerEl} className="pdfViewer" />
               </div>
-              {!doc && !error && <div className="absolute inset-0 flex items-center justify-center text-[13px] text-faint">Opening…</div>}
+              {!doc && !error && !locked && <div className="absolute inset-0 flex items-center justify-center text-[13px] text-faint">Opening…</div>}
+              {locked && (
+                <form
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px]"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    locked.submit(password);
+                    setPassword('');
+                  }}
+                >
+                  <div className="font-medium">This PDF is protected with a password.</div>
+                  <div className="flex gap-2">
+                    <Input type="password" autoFocus aria-label="PDF password" value={password} onChange={(e) => setPassword(e.target.value)} className={cn('h-8 w-64', locked.wrong && 'border-red')} />
+                    <Button size="md" type="submit" disabled={!password}>
+                      Open
+                    </Button>
+                  </div>
+                  {locked.wrong && <div className="text-red">That password is not right.</div>}
+                  <div className="text-[12px] text-faint">The password is used to open the file only; Quire does not keep it.</div>
+                </form>
+              )}
               {error && <div className="absolute inset-0 flex items-center justify-center text-[13px] text-red">{error}</div>}
               {printing !== null && (
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-popover px-3 py-1.5 text-[12.5px] shadow-lg" aria-live="polite">

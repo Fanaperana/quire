@@ -3,7 +3,9 @@
 // vite.config.ts serves them at /pdfjs/ in dev and copies them into the build.
 
 import * as pdfjsLib from 'pdfjs-dist';
-import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask } from 'pdfjs-dist';
+import { AnnotationMode, GlobalWorkerOptions, PasswordResponses, getDocument, type PDFDocumentLoadingTask } from 'pdfjs-dist';
+
+export { AnnotationMode, PasswordResponses };
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
