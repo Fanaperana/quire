@@ -510,7 +510,8 @@ function linkSource(getCtx: () => Ctx) {
   };
 }
 
-export type SlashAction = { kind: 'attach'; at: number } | { kind: 'new-page'; title: string; at: number } | { kind: 'sub-database'; at: number } | { kind: 'inline-database'; at: number };
+export type DbLayout = 'table' | 'board' | 'list' | 'calendar';
+export type SlashAction = { kind: 'attach'; at: number } | { kind: 'new-page'; title: string; at: number } | { kind: 'sub-database'; at: number } | { kind: 'inline-database'; at: number; layout: DbLayout };
 
 interface SlashItem {
   label: string;
@@ -520,6 +521,7 @@ interface SlashItem {
   /** Where the cursor goes inside `insert` (default: the end). */
   cursor?: number;
   then?: 'link' | 'attach' | 'new-page' | 'sub-database' | 'inline-database';
+  layout?: DbLayout;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -534,14 +536,17 @@ const SLASH: SlashItem[] = [
   { label: 'Quote', detail: '>', glyph: '❝', insert: '> ' },
   { label: 'Divider', detail: '---', glyph: '—', insert: '---\n' },
   { label: 'Code', detail: '```', glyph: '{}', insert: '```\n\n```', cursor: 4 },
-  { label: 'Table', detail: '| |', glyph: '▦', insert: '| Item | Notes |\n| --- | --- |\n|  |  |\n' },
+  { label: 'Simple table', detail: 'grid', glyph: '#', insert: '| Item | Notes |\n| --- | --- |\n|  |  |\n' },
   { label: 'Callout', detail: 'note', glyph: 'i', insert: '{% callout type="note" %}\n\n{% /callout %}', cursor: 26 },
   { label: 'Warning callout', detail: 'warning', glyph: '!', insert: '{% callout type="warning" %}\n\n{% /callout %}', cursor: 29 },
   { label: 'Due date', detail: '@today', glyph: '@', insert: '' },
   { label: 'Link to page', detail: '[[', glyph: '↗', insert: '[[', then: 'link' },
   { label: 'New sub-page', detail: 'page', glyph: '+', then: 'new-page' },
-  { label: 'Database', detail: 'inline table', glyph: '▦', then: 'inline-database' },
-  { label: 'Database page', detail: 'full page', glyph: '▤', then: 'sub-database' },
+  { label: 'Database: table', detail: 'typed columns', glyph: '▦', then: 'inline-database', layout: 'table' },
+  { label: 'Database: board', detail: 'kanban', glyph: '▥', then: 'inline-database', layout: 'board' },
+  { label: 'Database: list', detail: 'rows', glyph: '☰', then: 'inline-database', layout: 'list' },
+  { label: 'Database: calendar', detail: 'by date', glyph: '▣', then: 'inline-database', layout: 'calendar' },
+  { label: 'Database: full page', detail: 'sub-page', glyph: '▤', then: 'sub-database' },
   { label: 'Attach file…', detail: 'file', glyph: '⎘', then: 'attach' },
 ];
 
@@ -565,7 +570,7 @@ function slashSource(getCtx: () => Ctx) {
             if (s.then === 'attach' || s.then === 'new-page' || s.then === 'sub-database' || s.then === 'inline-database') {
               view.dispatch({ changes: { from: f, to, insert: '' } });
               const at = f;
-              getCtx().onAction(s.then === 'attach' ? { kind: 'attach', at } : s.then === 'new-page' ? { kind: 'new-page', title: '', at } : s.then === 'inline-database' ? { kind: 'inline-database', at } : { kind: 'sub-database', at });
+              getCtx().onAction(s.then === 'attach' ? { kind: 'attach', at } : s.then === 'new-page' ? { kind: 'new-page', title: '', at } : s.then === 'inline-database' ? { kind: 'inline-database', at, layout: s.layout ?? 'table' } : { kind: 'sub-database', at });
               return;
             }
             const insert = s.label === 'Due date' ? `@${today()} ` : (s.insert ?? '');

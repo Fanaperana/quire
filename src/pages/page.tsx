@@ -182,8 +182,10 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
   const onAction = async (a: SlashAction) => {
     if (a.kind === 'attach') return void attach(a.at);
     if (a.kind === 'inline-database') {
-      const r = await change({ op: 'create_page', parent: page.id, kind: 'database', title: 'Table' });
+      const title = { table: 'Table', board: 'Board', list: 'List', calendar: 'Calendar' }[a.layout];
+      const r = await change({ op: 'create_page', parent: page.id, kind: 'database', title });
       if (r?.id) {
+        await api.apply({ op: 'update_page', id: r.id, patch: { view: { layout: a.layout } } });
         editor.current?.insertBlock(`{% database id="${r.id}" /%}`, a.at);
         await flush();
       }
