@@ -127,10 +127,51 @@ show as a link. Files are encrypted into the vault and shown to the window from 
 never written to disk unencrypted. The end of a page lists its **Attachments**; click one to view
 it or to **Save a copy…** outside the vault.
 
+### PDFs
+
+A PDF opens in Quire's own viewer. It works the same on Windows, macOS and Linux.
+
+![The PDF viewer with find](images/35-pdf-viewer.png)
+
+- **Pages** (grid icon) shows thumbnails; click one to go to that page. **Outline** (list icon)
+  shows the PDF's bookmarks, if it has them.
+- Type a page number and press Enter to go to it.
+- Zoom with `−` and `+`, or choose **Fit width**, **Fit page** or a percentage. Ctrl/⌘ + and −
+  zoom; Ctrl/⌘ 0 goes back to fit width. The rotate button turns the pages.
+- **Find** (Ctrl/⌘ F): matches are marked on the pages. Enter goes to the next match, Shift
+  Enter to the previous one. **Match case** and **Whole words** narrow the search.
+- Select text and copy it as usual. Links in the PDF open in your browser.
+- **Print** (Ctrl/⌘ P) and **Save a copy…** (download icon).
+- A PDF with a password asks for it. Quire uses it to open the file only and does not keep it.
+- Form fields show, but you cannot type in them.
+
+## Version history
+
+Quire keeps earlier versions of every page and every database row. Open the page's `⋯` menu and
+choose **Version history…**.
+
+![Version history: the versions as a graph, and what changed](images/32-version-history.png)
+
+- **When a version is saved.** When you come back to a page after 5 minutes, every 30 minutes
+  while you write, just before an agent changes the page, when you change what an agent wrote,
+  and before every restore. Typing inside one session does not add versions.
+- **The list** shows the versions, newest first, with **Now** (the page as it is) at the top. A
+  pill shows why a version was saved: **Before** an agent's name, or **Before restore**.
+- **The changes** on the right compare the chosen version **With now** or **With previous**.
+  Removed lines are red, added lines are green.
+- **Restore this version** makes the page that version again. The page as it was is saved first,
+  so you can go back to it: the graph then shows a branch.
+- On a database, **Restore table to this time** puts the columns and every row back as they were
+  at that version's time. Rows added later go to the trash, and rows deleted later come back.
+- Old versions thin out: all of the last day, one an hour for a week, one a day for 90 days, then
+  one a week. Versions stay on this computer, encrypted. Deleting a page for good also deletes its
+  versions.
+
 ## The page menu
 
-The `⋯` button at the top right of a page has **Attach files…**, **Duplicate** and **Move to
-trash**. The star next to it adds the page to **Favorites** or removes it.
+The `⋯` button at the top right of a page has **Attach files…**, **Duplicate**, **Version
+history…** and **Move to trash**. The star next to it adds the page to **Favorites** or removes
+it.
 
 ## Trash
 

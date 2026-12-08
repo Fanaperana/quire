@@ -58,8 +58,17 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
 - **[CSV import](docs/manual/04-databases.md#import-a-csv-file).** Make a database from a CSV file,
   or add a file's rows to one. The separator, BOM and quotes are detected, column types are
   guessed, and columns map by name. 1,200 rows import as one change.
+- **[Version history](docs/manual/02-pages-and-editor.md#version-history).** Every page and row
+  keeps encrypted versions: one per editing session, and one before each agent edit and each
+  restore. The versions show as a graph with a diff; a restore starts a branch, so nothing is
+  lost. A database can go back to a point in time, with all its rows.
 - **[Tags and search](docs/manual/05-tags-and-search.md).** Tag pages, filter by several tags,
-  rename or merge tags across the vault; Ctrl/⌘ K searches titles and text and runs commands.
+  rename or merge tags across the vault. Ctrl/⌘ K search is fuzzy (`rnt` finds "Rental"), ranks
+  titles before tags before text, and takes GitHub-style filters: `tag:`, `title:`, `in:`,
+  `is:task`, `created:`, `updated:`, `due:<today`, `"exact words"` and `-word`.
+- **[PDF viewer](docs/manual/02-pages-and-editor.md#pdfs).** Built on pdf.js and the same on every
+  platform: thumbnails, outline, find with highlights, zoom, rotation, print, password-protected
+  files. The PDF is decrypted into memory only.
 - **Right-click everywhere.** Pages, rows, columns, tags, tasks, calendar items and table cells
   have the same actions on right-click as on their `⋯` button.
 - **[Agents over MCP](docs/manual/06-settings.md#agents-mcp).** A server on `127.0.0.1:47834`.
@@ -70,8 +79,9 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
   [activity log](docs/manual/06-settings.md#activity) that never holds page text.
 - **[Appearance](docs/manual/06-settings.md#appearance).** Light, dark or system theme; eight
   accent colours; four surface tones; UI scale 80–150%; editor text size; page width; reduce motion.
-- **Files.** Paste, drop or attach files; images show inline. They are encrypted into the vault and
-  served to the window from memory, never written to disk in plaintext.
+- **Files.** Paste, drop or attach files; images show inline, PDFs open in the viewer. They are
+  encrypted into the vault and served to the window from memory, never written to disk in
+  plaintext.
 - **Example workspace.** New vaults can start with "Example: Launch a product": a project
   database (table and board), a content calendar, kickoff notes with action items and a weekly
   review template, all dated around today.
@@ -95,6 +105,24 @@ One file per page keeps the folder friendly to backups and file sync. Groundwork
 cloud is in the repo but not in the app yet: `crates/core/src/sync.rs` (folder and server remotes,
 compare-and-swap writes, conflict copies) and `crates/server` (a server that stores only
 ciphertext). Both are tested; neither has UI.
+
+## Speed
+
+Measured with `cargo run --release -p quire-core --example scale --features test-util` on a
+generated vault of 12,005 objects (2,000 pages and 10,000 database rows, 10.6 MB), Windows 11:
+
+| Operation | Time |
+| --- | --- |
+| Unlock (decrypt and index everything, without Argon2id) | 0.62 s |
+| Sidebar tree | 3.7 ms |
+| Search, fuzzy words | 21–25 ms |
+| Search with filters / over 18,000 tasks | 9 ms / 68 ms |
+| Save a 2 KB page / a 1 MB page (encrypted, flushed to disk) | 2 ms / 16 ms |
+| Import 2,000 CSV rows / change a column on 2,000 rows | 1.1 s / 0.9 s |
+
+Long lists (Tasks, database rows on "All", backlinks) render only the rows in view: in the dev
+build the Tasks screen with 18,000 tasks opens in 264 ms. Commands that scan the vault run off the window's
+main thread. Writes go through one lock, so an agent and the editor never overwrite each other.
 
 ## Requirements
 
@@ -143,13 +171,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-44 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks and
-rescheduling, search and backlinks, tags, CSV parsing and type guessing, agent token scopes, every
-MCP tool, two devices syncing through a folder and through a live server, and the example workspace
-(every link and inline database in it points at a real page). The UI is tested from the user's side
-through the Tauri MCP bridge: creating and unlocking vaults, editing, `/` and `[[`, tasks,
-databases (layouts, columns, filters, pages of rows, freezing, CSV import), right-click menus,
-attachments, trash, search, agent tokens and auto-lock.
+62 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
+the task by its text), version history (sessions, agents, restore branches, thinning, database
+restore, no plaintext, erase on purge), search (the query language, fuzzy ranking, page and task
+filters), backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
+devices syncing through a folder and through a live server, and the example workspace. The UI is
+tested from the user's side through the Tauri MCP bridge: creating and unlocking vaults, editing,
+`/` and `[[`, tasks, databases (layouts, columns, filters, pages of rows, freezing, CSV import),
+right-click menus, attachments, the PDF viewer, version history, search filters, trash, agent
+tokens and auto-lock.
+
+`crates/core/examples/edges.rs` runs the edge-case probes (parallel writes, stale task lines, deep
+nesting, damaged files) and `examples/scale.rs` the timings above.
 
 ## Layout
 
@@ -167,13 +201,18 @@ docs/manual     the user manual, with screenshots
 ## Known limits
 
 - One window, one vault open at a time.
-- No version history or undo across sessions yet (undo works inside the editor).
-- No cloud sync in the app yet; see above.
-- Search is a plain word match over titles and text, held in memory after unlock; fine for
-  thousands of pages, not measured beyond that.
-- Only the database Table layout can freeze columns and rows; simple Markdown tables cannot.
-- PDFs preview through the web view's built-in viewer; other file types export only.
-- Built and hand-tested on Windows 11 only; macOS and Linux builds are not tested by hand yet.
+- No cloud sync in the app yet; see above. Version history stays on the device it was made on.
+- A version is the state at the end of an editing session, so "restore to a time" uses the
+  nearest saved state at or before it. A database restore does not undo rows moved in or out, and
+  rows restored from the trash after that time stay. "You changed what an agent wrote" is
+  remembered until the vault locks.
+- Search is held in memory after unlock and measured up to 12,000 pages (table above). Page text
+  matches whole substrings; letters left out or a typo match titles, tags and tasks only.
+- The PDF viewer shows form fields read-only and has no annotations. Printing uses the web view's
+  print dialog: tested on Windows only.
+- Files other than images and PDFs export only.
+- Built and hand-tested on Windows 11 only; CI builds and tests on Windows and Linux. macOS and
+  Linux are not tested by hand yet.
 
 ## License
 
