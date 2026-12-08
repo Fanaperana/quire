@@ -1,0 +1,380 @@
+//! MCP server for agents (Streamable HTTP, JSON responses) on 127.0.0.1.
+//!
+//! Every request needs `Authorization: Bearer qk_...`. The token's scope decides which pages
+//! exist for the caller: pages outside it are never listed, read or named. Every tool call that
+//! changes the vault goes through `change::apply_as` and is audited with the token's name.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, RwLock};
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use quire_core::change::{self, Change};
+use quire_core::model::{Page, PageKind, PagePatch, PropDef, PropKind};
+use quire_core::query;
+use quire_core::tokens::{Scope, TokenInfo};
+use quire_core::vault::State as Index;
+use quire_core::Vault;
+use serde_json::{Value, json};
+
+/// The vault the server answers for. `None` while locked: every call then fails.
+pub type Shared = Arc<RwLock<Option<Arc<Vault>>>>;
+
+const PROTOCOL: &str = "2025-06-18";
+const MAX_BODY: usize = 2 * 1024 * 1024;
+
+#[derive(Clone)]
+struct AppState {
+    vault: Shared,
+    port: u16,
+}
+
+pub fn router(vault: Shared, port: u16) -> Router {
+    Router::new().route("/mcp", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED })).with_state(AppState { vault, port })
+}
+
+/// Bind on 127.0.0.1 and serve until the task is dropped or aborted.
+pub async fn serve(vault: Shared, port: u16) -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
+    axum::serve(listener, router(vault, port)).await
+}
+
+fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+/// Refuse browsers on other sites (DNS rebinding): Host must be loopback, Origin absent or loopback.
+fn local_request(h: &HeaderMap, port: u16) -> bool {
+    let host_ok = h.get("host").and_then(|v| v.to_str().ok()).is_some_and(|host| host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}"));
+    let origin_ok = h.get("origin").is_none_or(|v| v.to_str().is_ok_and(loopback_origin));
+    host_ok && origin_ok
+}
+
+/// `http(s)://127.0.0.1`, `localhost` or `[::1]`, with any port and nothing else.
+fn loopback_origin(origin: &str) -> bool {
+    let Some(rest) = origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://")) else { return false };
+    let (host, port) = match rest.strip_prefix('[') {
+        Some(v6) => match v6.split_once(']') {
+            Some((h, p)) => (format!("[{h}]"), p),
+            None => return false,
+        },
+        None => match rest.find(':') {
+            Some(i) => (rest[..i].to_string(), &rest[i..]),
+            None => (rest.to_string(), ""),
+        },
+    };
+    let port_ok = port.is_empty() || port.strip_prefix(':').is_some_and(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()));
+    port_ok && ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| host.eq_ignore_ascii_case(h))
+}
+
+async fn handle(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<Value>) -> Response {
+    if !local_request(&headers, st.port) {
+        return (StatusCode::FORBIDDEN, "only local clients may connect").into_response();
+    }
+    let id = req.get("id").cloned().unwrap_or(Value::Null);
+    let method = req.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
+    if method.starts_with("notifications/") {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    // A locked vault answers exactly like a bad token.
+    let denied = || (StatusCode::UNAUTHORIZED, Json(rpc_error(&id, -32002, "missing or revoked token, or the vault is locked"))).into_response();
+    let Some(vault) = st.vault.read().ok().and_then(|v| v.clone()) else { return denied() };
+    let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|s| s.strip_prefix("Bearer ")).unwrap_or_default().trim().to_string();
+    let v2 = vault.clone();
+    let token = match tokio::task::spawn_blocking(move || quire_core::tokens::verify(&v2, &bearer)).await {
+        Ok(Ok(Some(t))) => t,
+        _ => return denied(),
+    };
+    let params = req.get("params").cloned().unwrap_or(Value::Null);
+    let out = tokio::task::spawn_blocking(move || dispatch(&vault, &token, &method, &params)).await;
+    let body = match out {
+        Ok(Ok(result)) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Ok(Err((code, msg))) => rpc_error(&id, code, &msg),
+        Err(_) => rpc_error(&id, -32603, "internal error"),
+    };
+    Json(body).into_response()
+}
+
+type RpcResult = Result<Value, (i64, String)>;
+
+pub fn dispatch(vault: &Vault, token: &TokenInfo, method: &str, params: &Value) -> RpcResult {
+    match method {
+        "initialize" => {
+            let access = vault.state().map(|st| token.scope.describe(&st)).unwrap_or_default();
+            Ok(json!({
+                "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL),
+                "capabilities": { "tools": { "listChanged": false } },
+                "serverInfo": { "name": "quire", "version": env!("CARGO_PKG_VERSION") },
+                "instructions": format!(
+                    "Quire: the user's encrypted notes, docs, projects and tasks, as nested pages (Notion-like). Page bodies are Markdown with \
+                     Markdoc tags; links to other pages are [[page:<id>|Title]]; tasks are '- [ ] text @YYYY-MM-DD !high #tag'. \
+                     A database is a page whose child pages are its rows, with typed columns. Your access: {access}."
+                ),
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tools(&token.scope) })),
+        "tools/call" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            let result = call(vault, token, name, &args);
+            Ok(match result {
+                Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }], "isError": false }),
+                Err(msg) => json!({ "content": [{ "type": "text", "text": msg }], "isError": true }),
+            })
+        }
+        _ => Err((-32601, format!("unknown method {method}"))),
+    }
+}
+
+fn schema(props: Value, required: &[&str]) -> Value {
+    json!({ "type": "object", "properties": props, "required": required })
+}
+
+fn tools(scope: &Scope) -> Vec<Value> {
+    let mut t = vec![
+        json!({ "name": "search_pages", "description": "Search page titles and text. Every word must match.",
+            "inputSchema": schema(json!({ "query": { "type": "string" }, "limit": { "type": "integer" } }), &["query"]) }),
+        json!({ "name": "list_pages", "description": "The page tree you may see: id, title, kind (page or database), parent. Give parent_id for the pages directly under one page.",
+            "inputSchema": schema(json!({ "parent_id": { "type": "string" } }), &[]) }),
+        json!({ "name": "read_page", "description": "One page: title, Markdown body, properties (for a database row), its sub-pages, and for a database its columns and rows.",
+            "inputSchema": schema(json!({ "id": { "type": "string" } }), &["id"]) }),
+        json!({ "name": "list_tasks", "description": "Tasks across the pages you may see: checklist items and database rows with a status and a due date. Open tasks only unless include_done.",
+            "inputSchema": schema(json!({ "include_done": { "type": "boolean" }, "due_before": { "type": "string", "description": "YYYY-MM-DD" } }), &[]) }),
+    ];
+    if scope.write {
+        t.extend([
+            json!({ "name": "create_page", "description": "Create a page (or a database with kind 'database'). Without parent_id it goes at the top of your access. For a row in a database, use add_row.",
+                "inputSchema": schema(json!({ "title": { "type": "string" }, "body": { "type": "string", "description": "Markdown" }, "parent_id": { "type": "string" }, "kind": { "type": "string", "enum": ["page", "database"] } }), &["title"]) }),
+            json!({ "name": "update_page", "description": "Change a page's title or body. 'body' replaces the text; 'append' adds Markdown at the end.",
+                "inputSchema": schema(json!({ "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "append": { "type": "string" } }), &["id"]) }),
+            json!({ "name": "set_task", "description": "Tick or untick a checklist task. 'line' comes from list_tasks.",
+                "inputSchema": schema(json!({ "page_id": { "type": "string" }, "line": { "type": "integer" }, "done": { "type": "boolean" } }), &["page_id", "line", "done"]) }),
+            json!({ "name": "add_row", "description": "Add a row to a database. 'properties' maps column names to values: text, number, option name, a list of option names, YYYY-MM-DD, or true/false. New option names are added to the column.",
+                "inputSchema": schema(json!({ "database_id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "properties": { "type": "object" } }), &["database_id", "title"]) }),
+            json!({ "name": "update_row", "description": "Set properties of a database row by column name (null clears one).",
+                "inputSchema": schema(json!({ "id": { "type": "string" }, "properties": { "type": "object" } }), &["id", "properties"]) }),
+            json!({ "name": "trash_page", "description": "Move a page and its sub-pages to the trash (the user can restore them).",
+                "inputSchema": schema(json!({ "id": { "type": "string" } }), &["id"]) }),
+        ]);
+    }
+    t
+}
+
+fn arg<'a>(a: &'a Value, k: &str) -> Option<&'a str> {
+    a.get(k).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+fn e(err: quire_core::Error) -> String {
+    err.to_string()
+}
+
+/// A page the caller may see, or "not found" (never "forbidden").
+fn visible(st: &Index, scope: &Scope, id: &str) -> Result<Page, String> {
+    st.pages.get(id).filter(|p| scope.allows(st, p)).cloned().ok_or_else(|| format!("no page with id {id}"))
+}
+
+fn brief(p: &Page) -> Value {
+    json!({ "id": p.id, "title": p.title, "kind": p.kind, "parent_id": p.parent, "updated_at": p.updated_at })
+}
+
+/// Row values keyed by column name, for reading.
+fn named_props(db: &Page, row: &Page) -> Value {
+    let mut m = serde_json::Map::new();
+    for c in &db.schema {
+        if let Some(v) = row.props.get(&c.id) {
+            m.insert(c.name.clone(), v.clone());
+        }
+    }
+    Value::Object(m)
+}
+
+/// Turn `{ "Status": "Done", ... }` into a props patch by column id, adding new option names
+/// to the schema. Returns the patch and the new schema when it changed.
+fn props_patch(db: &Page, input: &Value) -> Result<(BTreeMap<String, Value>, Option<Vec<PropDef>>), String> {
+    let Some(obj) = input.as_object() else { return Ok((BTreeMap::new(), None)) };
+    let mut schema = db.schema.clone();
+    let mut changed = false;
+    let mut out = BTreeMap::new();
+    for (name, val) in obj {
+        let Some(col) = schema.iter_mut().find(|c| c.name.eq_ignore_ascii_case(name) || c.id == *name) else {
+            return Err(format!("the database has no column \"{name}\"; columns: {}", db.schema.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")));
+        };
+        if val.is_null() {
+            out.insert(col.id.clone(), Value::Null);
+            continue;
+        }
+        let v = match col.kind {
+            PropKind::Number => json!(val.as_f64().or_else(|| val.as_str().and_then(|s| s.parse().ok())).ok_or_else(|| format!("{name} needs a number"))?),
+            PropKind::Checkbox => json!(val.as_bool().ok_or_else(|| format!("{name} needs true or false"))?),
+            PropKind::Date => {
+                let s = val.as_str().unwrap_or_default();
+                if !(s.len() == 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-') {
+                    return Err(format!("{name} needs a date as YYYY-MM-DD"));
+                }
+                json!(s)
+            }
+            PropKind::Select | PropKind::Status | PropKind::MultiSelect => {
+                let names: Vec<String> = match val {
+                    Value::Array(a) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
+                    Value::String(s) => vec![s.clone()],
+                    _ => return Err(format!("{name} needs an option name")),
+                };
+                let mut chosen = Vec::new();
+                for n in names {
+                    match col.options.iter().find(|o| o.name.eq_ignore_ascii_case(&n)) {
+                        Some(o) => chosen.push(o.name.clone()),
+                        None if col.kind == PropKind::Status => {
+                            return Err(format!("{name} must be one of: {}", col.options.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(", ")));
+                        }
+                        None => {
+                            col.options.push(quire_core::model::SelectOption { name: n.clone(), color: "gray".into() });
+                            changed = true;
+                            chosen.push(n);
+                        }
+                    }
+                }
+                if col.kind == PropKind::MultiSelect { json!(chosen) } else { json!(chosen.into_iter().next()) }
+            }
+            _ => json!(val.as_str().map(String::from).unwrap_or_else(|| val.to_string())),
+        };
+        out.insert(col.id.clone(), v);
+    }
+    Ok((out, changed.then_some(schema)))
+}
+
+fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value, String> {
+    let scope = &token.scope;
+    let by = Some(format!("agent:{}", token.name));
+    let by = by.as_deref();
+    let apply = |c: Change| change::apply_as(vault, by, c).map_err(e);
+    match name {
+        "search_pages" => {
+            let st = vault.state().map_err(e)?;
+            let limit = a.get("limit").and_then(Value::as_u64).unwrap_or(20).min(100) as usize;
+            let hits: Vec<Value> = query::search(&st, arg(a, "query").unwrap_or_default(), 500)
+                .into_iter()
+                .filter(|h| st.pages.get(&h.page.id).is_some_and(|p| scope.allows(&st, p)))
+                .take(limit)
+                .map(|h| json!({ "id": h.page.id, "title": h.page.title, "kind": h.page.kind, "snippet": h.snippet }))
+                .collect();
+            Ok(json!({ "count": hits.len(), "pages": hits }))
+        }
+        "list_pages" => {
+            let st = vault.state().map_err(e)?;
+            let parent = arg(a, "parent_id");
+            if let Some(p) = parent {
+                visible(&st, scope, p)?;
+            }
+            let mut pages: Vec<&Page> = st.pages.values().filter(|p| scope.allows(&st, p)).filter(|p| parent.is_none() || p.parent.as_deref() == parent).collect();
+            pages.sort_by(|x, y| x.order.total_cmp(&y.order));
+            Ok(json!({ "pages": pages.into_iter().take(500).map(brief).collect::<Vec<_>>() }))
+        }
+        "read_page" => {
+            let st = vault.state().map_err(e)?;
+            let p = visible(&st, scope, arg(a, "id").unwrap_or_default())?;
+            let mut v = brief(&p);
+            v["body"] = json!(p.body);
+            v["path"] = json!(query::path(&st, &p.id).into_iter().filter(|x| st.pages.get(&x.id).is_some_and(|q| scope.allows(&st, q))).map(|x| x.title).collect::<Vec<_>>());
+            if let Some(db) = p.parent.as_deref().and_then(|d| st.pages.get(d)).filter(|d| d.kind == PageKind::Database) {
+                v["properties"] = named_props(db, &p);
+            }
+            if p.kind == PageKind::Database {
+                v["columns"] = json!(p.schema.iter().map(|c| json!({ "name": c.name, "kind": c.kind, "options": c.options.iter().map(|o| &o.name).collect::<Vec<_>>() })).collect::<Vec<_>>());
+                v["rows"] = json!(query::rows(&st, &p.id).iter().map(|r| json!({ "id": r.id, "title": r.title, "properties": named_props(&p, r) })).collect::<Vec<_>>());
+            } else {
+                v["sub_pages"] = json!(st.pages.values().filter(|c| c.parent.as_deref() == Some(p.id.as_str()) && scope.allows(&st, c)).map(brief).collect::<Vec<_>>());
+            }
+            Ok(v)
+        }
+        "list_tasks" => {
+            let st = vault.state().map_err(e)?;
+            let all = a.get("include_done").and_then(Value::as_bool).unwrap_or(false);
+            let before = arg(a, "due_before");
+            let tasks: Vec<Value> = query::all_tasks(&st)
+                .into_iter()
+                .filter(|t| st.pages.get(&t.page).is_some_and(|p| scope.allows(&st, p)))
+                .filter(|t| all || !t.done)
+                .filter(|t| before.is_none_or(|b| t.due.as_deref().is_some_and(|d| d < b)))
+                .map(|t| json!({ "page_id": t.page, "page_title": t.page_title, "line": t.line, "text": t.text, "done": t.done, "due": t.due, "priority": t.priority, "tags": t.tags }))
+                .collect();
+            Ok(json!({ "count": tasks.len(), "tasks": tasks }))
+        }
+        "create_page" if scope.write => {
+            let parent = match arg(a, "parent_id") {
+                Some(p) => {
+                    let st = vault.state().map_err(e)?;
+                    let pg = visible(&st, scope, p)?;
+                    if pg.kind == PageKind::Database {
+                        return Err("that is a database: use add_row to add a row".into());
+                    }
+                    Some(pg.id)
+                }
+                None => scope.root.clone(),
+            };
+            let kind = if arg(a, "kind") == Some("database") { PageKind::Database } else { PageKind::Page };
+            let r = apply(Change::CreatePage { parent, kind, title: arg(a, "title").unwrap_or_default().into(), icon: None, body: a.get("body").and_then(Value::as_str).unwrap_or_default().into(), props: BTreeMap::new(), schema: vec![] })?;
+            Ok(json!({ "id": r["id"], "created": true }))
+        }
+        "update_page" if scope.write => {
+            let p = visible(&*vault.state().map_err(e)?, scope, arg(a, "id").unwrap_or_default())?;
+            let mut body = a.get("body").and_then(Value::as_str).map(String::from);
+            if let Some(extra) = a.get("append").and_then(Value::as_str) {
+                let base = body.clone().unwrap_or_else(|| p.body.clone());
+                body = Some(if base.is_empty() || base.ends_with('\n') { format!("{base}{extra}") } else { format!("{base}\n{extra}") });
+            }
+            if body.as_ref().is_some_and(|b| b.len() > MAX_BODY) {
+                return Err("the page text is larger than 2 MB".into());
+            }
+            apply(Change::UpdatePage { id: p.id.clone(), patch: PagePatch { title: a.get("title").and_then(Value::as_str).map(String::from), body, ..Default::default() } })?;
+            Ok(json!({ "id": p.id, "updated": true }))
+        }
+        "set_task" if scope.write => {
+            let p = visible(&*vault.state().map_err(e)?, scope, arg(a, "page_id").unwrap_or_default())?;
+            let line = a.get("line").and_then(Value::as_u64).ok_or("line is required")? as usize;
+            let done = a.get("done").and_then(Value::as_bool).ok_or("done is required")?;
+            apply(Change::SetTask { page: p.id, line, done })?;
+            Ok(json!({ "done": done }))
+        }
+        "add_row" if scope.write => {
+            let db = visible(&*vault.state().map_err(e)?, scope, arg(a, "database_id").unwrap_or_default())?;
+            if db.kind != PageKind::Database {
+                return Err("that page is not a database".into());
+            }
+            let (props, schema) = props_patch(&db, a.get("properties").unwrap_or(&Value::Null))?;
+            if let Some(schema) = schema {
+                apply(Change::UpdatePage { id: db.id.clone(), patch: PagePatch { schema: Some(schema), ..Default::default() } })?;
+            }
+            let r = apply(Change::CreatePage { parent: Some(db.id), kind: PageKind::Page, title: arg(a, "title").unwrap_or_default().into(), icon: None, body: a.get("body").and_then(Value::as_str).unwrap_or_default().into(), props, schema: vec![] })?;
+            Ok(json!({ "id": r["id"], "created": true }))
+        }
+        "update_row" if scope.write => {
+            let st = vault.state().map_err(e)?;
+            let row = visible(&st, scope, arg(a, "id").unwrap_or_default())?;
+            let db = row.parent.as_deref().and_then(|d| st.pages.get(d)).filter(|d| d.kind == PageKind::Database).cloned().ok_or("that page is not a database row")?;
+            drop(st);
+            let (props, schema) = props_patch(&db, a.get("properties").unwrap_or(&Value::Null))?;
+            if let Some(schema) = schema {
+                apply(Change::UpdatePage { id: db.id.clone(), patch: PagePatch { schema: Some(schema), ..Default::default() } })?;
+            }
+            apply(Change::UpdatePage { id: row.id.clone(), patch: PagePatch { props: Some(props), ..Default::default() } })?;
+            Ok(json!({ "id": row.id, "updated": true }))
+        }
+        "trash_page" if scope.write => {
+            let p = visible(&*vault.state().map_err(e)?, scope, arg(a, "id").unwrap_or_default())?;
+            if scope.root.as_deref() == Some(p.id.as_str()) {
+                return Err("you cannot trash the page your access starts at".into());
+            }
+            apply(Change::TrashPage { id: p.id.clone() })?;
+            Ok(json!({ "id": p.id, "trashed": true }))
+        }
+        _ => Err(format!("unknown or not allowed tool {name}")),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -3253,6 +3253,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "quire-mcp"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "quire-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "quire-server"
 version = "0.1.0"
 dependencies = [
