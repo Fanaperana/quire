@@ -376,3 +376,10 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
+.pg-db {
+  display: block;
+  margin: 8px 0;
+  cursor: default;
+  font-size: 13px;
+  line-height: normal;
+}

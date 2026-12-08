@@ -8,6 +8,7 @@ import { AssetViewer, formatBytes } from '@/components/asset-viewer';
 import { Editor, type EditorHandle, type SlashAction } from '@/components/editor/cm-editor';
 import type { LinkKind } from '@/components/editor/links';
 import { IconPicker } from '@/components/icon-picker';
+import { InlineDatabases } from '@/components/inline-database';
 import { PropEditor, PropRow } from '@/components/props';
 import { Button, Empty, SectionLabel, Tip } from '@/components/ui';
 import { api, type AssetInfo, type Page, type PageSummary, type PageView, type PropValue, type SelectOption } from '@/lib/api';
@@ -165,6 +166,15 @@ function PageBody({ view }: { view: PageView }) {
 
   const onAction = async (a: SlashAction) => {
     if (a.kind === 'attach') return void attach(a.at);
+    if (a.kind === 'inline-database') {
+      const r = await change({ op: 'create_page', parent: page.id, kind: 'database', title: 'Table' });
+      if (r?.id) {
+        editor.current?.insert(`{% database id="${r.id}" /%}\n`, a.at);
+        editor.current?.blur();
+        await flush();
+      }
+      return;
+    }
     const kind = a.kind === 'sub-database' ? 'database' : 'page';
     const title = a.kind === 'new-page' ? a.title : 'Projects';
     const r = await change({ op: 'create_page', parent: page.id, kind, title });
@@ -317,6 +327,7 @@ function PageBody({ view }: { view: PageView }) {
         </div>
       </div>
       <AssetViewer asset={viewing} onClose={() => setViewing(null)} />
+      <InlineDatabases />
     </div>
   );
 }

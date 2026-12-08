@@ -56,6 +56,20 @@ export function findBlocks(doc: string): BlockMatch[] {
   return out;
 }
 
+const DB_RE = /^\{%\s*database\s+id="([a-z0-9]+)"\s*\/%\}\s*$/;
+
+/** `{% database id="…" /%}` lines: an inline database. */
+export function findDatabases(doc: string): { from: number; to: number; id: string }[] {
+  const out: { from: number; to: number; id: string }[] = [];
+  let pos = 0;
+  for (const line of doc.split('\n')) {
+    const m = DB_RE.exec(line);
+    if (m) out.push({ from: pos, to: pos + line.length, id: m[1]! });
+    pos += line.length + 1;
+  }
+  return out;
+}
+
 export function renderInner(source: string): string {
   const tree = Markdoc.transform(Markdoc.parse(source), config) as RenderableTreeNode;
   return Markdoc.renderers.html(tree);

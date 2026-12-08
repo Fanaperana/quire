@@ -19,7 +19,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { api, assetUrl, type PageSummary } from '@/lib/api';
 import { rankGroups } from './link-rank';
 import { IMAGE_RE, SVG, links, type LinkKind } from './links';
-import { findBlocks, renderInner } from './markdoc';
+import { findBlocks, findDatabases, renderInner } from './markdoc';
+import { addSlot, removeSlot } from './slots';
 import './editor.css';
 
 const highlight = HighlightStyle.define([
@@ -196,6 +197,43 @@ class CalloutWidget extends WidgetType {
   }
 }
 
+class DatabaseWidget extends WidgetType {
+  private observer: ResizeObserver | null = null;
+  constructor(
+    readonly id: string,
+    readonly at: number,
+  ) {
+    super();
+  }
+  eq(o: DatabaseWidget) {
+    return o.id === this.id;
+  }
+  updateDOM() {
+    return true;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('div');
+    el.className = 'pg-db pg-block';
+    el.dataset.db = this.id;
+    el.contentEditable = 'false';
+    addSlot({ el, id: this.id });
+    // React fills the block later; tell CodeMirror when its height changes.
+    this.observer = new ResizeObserver(() => view.requestMeasure());
+    this.observer.observe(el);
+    return el;
+  }
+  destroy(el: HTMLElement) {
+    this.observer?.disconnect();
+    removeSlot(el);
+  }
+  get estimatedHeight() {
+    return 260;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 /* Live preview (inline) ------------------------------------------------ */
 
 const hidden = Decoration.replace({});
@@ -344,6 +382,10 @@ function blockDecos(state: EditorState): DecorationSet {
     if (sel.some((r) => r.from <= b.to && r.to >= b.from)) continue;
     out.push(Decoration.replace({ widget: new CalloutWidget(b.type, b.title, b.inner, b.from), block: true }).range(b.from, b.to));
   }
+  for (const d of findDatabases(state.doc.toString())) {
+    if (sel.some((r) => r.from <= d.to && r.to >= d.from)) continue;
+    out.push(Decoration.replace({ widget: new DatabaseWidget(d.id, d.from), block: true }).range(d.from, d.to));
+  }
   return Decoration.set(out, true);
 }
 
@@ -403,7 +445,7 @@ function linkSource(getCtx: () => Ctx) {
   };
 }
 
-export type SlashAction = { kind: 'attach'; at: number } | { kind: 'new-page'; title: string; at: number } | { kind: 'sub-database'; at: number };
+export type SlashAction = { kind: 'attach'; at: number } | { kind: 'new-page'; title: string; at: number } | { kind: 'sub-database'; at: number } | { kind: 'inline-database'; at: number };
 
 interface SlashItem {
   label: string;
@@ -412,7 +454,7 @@ interface SlashItem {
   insert?: string;
   /** Where the cursor goes inside `insert` (default: the end). */
   cursor?: number;
-  then?: 'link' | 'attach' | 'new-page' | 'sub-database';
+  then?: 'link' | 'attach' | 'new-page' | 'sub-database' | 'inline-database';
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -433,7 +475,8 @@ const SLASH: SlashItem[] = [
   { label: 'Due date', detail: '@today', glyph: '@', insert: '' },
   { label: 'Link to page', detail: '[[', glyph: '↗', insert: '[[', then: 'link' },
   { label: 'New sub-page', detail: 'page', glyph: '+', then: 'new-page' },
-  { label: 'New database', detail: 'table', glyph: '▤', then: 'sub-database' },
+  { label: 'Database', detail: 'inline table', glyph: '▦', then: 'inline-database' },
+  { label: 'Database page', detail: 'full page', glyph: '▤', then: 'sub-database' },
   { label: 'Attach file…', detail: 'file', glyph: '⎘', then: 'attach' },
 ];
 
@@ -454,9 +497,10 @@ function slashSource(getCtx: () => Ctx) {
           glyph: s.glyph,
           apply: (view, _c, afterSlash, to) => {
             const f = afterSlash - 1;
-            if (s.then === 'attach' || s.then === 'new-page' || s.then === 'sub-database') {
+            if (s.then === 'attach' || s.then === 'new-page' || s.then === 'sub-database' || s.then === 'inline-database') {
               view.dispatch({ changes: { from: f, to, insert: '' } });
-              getCtx().onAction(s.then === 'attach' ? { kind: 'attach', at: f } : s.then === 'new-page' ? { kind: 'new-page', title: '', at: f } : { kind: 'sub-database', at: f });
+              const at = f;
+              getCtx().onAction(s.then === 'attach' ? { kind: 'attach', at } : s.then === 'new-page' ? { kind: 'new-page', title: '', at } : s.then === 'inline-database' ? { kind: 'inline-database', at } : { kind: 'sub-database', at });
               return;
             }
             const insert = s.label === 'Due date' ? `@${today()} ` : (s.insert ?? '');
@@ -489,6 +533,7 @@ const optionIcon = {
 
 export interface EditorHandle {
   focus(): void;
+  blur(): void;
   /** Insert at `at` (or the cursor). */
   insert(text: string, at?: number): void;
   setValue(text: string): void;
@@ -515,6 +560,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
 
   useImperativeHandle(ref, () => ({
     focus: () => view.current?.focus(),
+    blur: () => view.current?.contentDOM.blur(),
     insert: (text, at) => {
       const v = view.current;
       if (!v) return;
