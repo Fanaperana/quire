@@ -1,0 +1,372 @@
+/* Page editor: a Notion-like page on CodeMirror (live preview) and the Markdoc read view.
+   Colours come from the app tokens, so light and dark both work. */
+
+.page-cm .cm-editor {
+  font-size: 15px;
+  background: transparent;
+}
+.page-cm .cm-editor.cm-focused {
+  outline: none;
+}
+.page-cm .cm-scroller {
+  font-family: var(--font-sans);
+  line-height: 1.7;
+  overflow: visible;
+}
+.page-cm .cm-content {
+  padding: 4px 0 30vh;
+  caret-color: var(--signal);
+}
+.page-cm .cm-line {
+  padding: 1px 2px;
+}
+.page-cm .cm-activeLine {
+  background: transparent;
+}
+.page-cm .cm-placeholder {
+  color: var(--faint);
+}
+.page-cm .cm-selectionBackground,
+.page-cm .cm-focused .cm-selectionBackground {
+  background: var(--signal-soft) !important;
+}
+.page-cm .cm-cursor {
+  border-left-color: var(--signal) !important;
+  border-left-width: 2px !important;
+}
+
+/* Headings: Space Mono, like Runbook. */
+.page-cm .pg-h1 {
+  font-family: var(--font-heading);
+  font-size: 1.75em;
+  font-weight: 700;
+  line-height: 1.3;
+  padding-top: 0.8em !important;
+}
+.page-cm .pg-h2 {
+  font-family: var(--font-heading);
+  font-size: 1.35em;
+  font-weight: 700;
+  line-height: 1.35;
+  padding-top: 0.7em !important;
+}
+.page-cm .pg-h3 {
+  font-family: var(--font-heading);
+  font-size: 1.1em;
+  font-weight: 700;
+  padding-top: 0.5em !important;
+}
+.page-cm .pg-quote {
+  border-left: 3px solid var(--foreground);
+  padding-left: 14px !important;
+}
+.page-cm .pg-code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background: var(--code);
+  padding-left: 12px !important;
+}
+.page-cm .pg-code-edge {
+  color: var(--faint);
+}
+.page-cm .pg-task-done {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+/* Widgets drawn in place of Markdown marks. */
+.pg-bullet {
+  display: inline-block;
+  width: 1.1em;
+  color: var(--foreground);
+  font-weight: 700;
+}
+.pg-check {
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+  margin: 0 7px 0 1px;
+  vertical-align: -2px;
+  border: 1.5px solid var(--muted-foreground);
+  border-radius: 3px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+.pg-check[data-done='true'] {
+  background: var(--signal);
+  border-color: var(--signal);
+}
+.pg-check[data-done='true']::after {
+  content: '';
+  width: 4px;
+  height: 8px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.pg-hr {
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  vertical-align: middle;
+  background: var(--border);
+}
+
+/* [[file:..]] and [[page:..]] chips (editor and read view). */
+.pg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 6px 0 4px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--foreground);
+  font-size: 0.93em;
+  line-height: 1.55;
+  cursor: pointer;
+  text-decoration: none;
+  vertical-align: baseline;
+  border-bottom: 1px solid color-mix(in oklch, var(--signal) 45%, transparent);
+}
+.pg-chip:hover {
+  background: var(--signal-soft);
+}
+.pg-chip svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.pg-chip[data-kind='page'] {
+  border-bottom-color: color-mix(in oklch, var(--blue) 45%, transparent);
+}
+.pg-chip[data-missing='true'] {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+/* The [[ link picker and the / menu (CodeMirror autocomplete), Notion style. */
+.page-cm .cm-tooltip {
+  background: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 16%);
+  overflow: hidden;
+}
+.page-cm .cm-tooltip-autocomplete > ul {
+  font-family: var(--font-sans) !important;
+  max-height: 340px !important;
+  min-width: 320px;
+  padding: 4px;
+}
+.page-cm .cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px !important;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--foreground);
+}
+.page-cm .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--hover) !important;
+  color: var(--foreground) !important;
+}
+.page-cm .cm-tooltip-autocomplete completion-section {
+  display: block;
+  padding: 6px 8px 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--faint);
+  border: none;
+}
+.page-cm .cm-completionLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.page-cm .cm-completionDetail {
+  margin-left: auto !important;
+  font-style: normal !important;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.page-cm .cm-completionMatchedText {
+  text-decoration: none !important;
+  font-weight: 600;
+}
+.pg-opt-icon {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.pg-opt-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Read view (Markdoc). */
+.page-prose {
+  font-size: 15px;
+  line-height: 1.7;
+}
+.page-prose > article > * + * {
+  margin-top: 0.55em;
+}
+.page-prose h1,
+.page-prose h2,
+.page-prose h3 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  line-height: 1.3;
+  margin-top: 1.2em;
+}
+.page-prose h1 {
+  font-size: 1.75em;
+}
+.page-prose h2 {
+  font-size: 1.35em;
+}
+.page-prose h3 {
+  font-size: 1.1em;
+}
+.page-prose > article > :first-child {
+  margin-top: 0;
+}
+.page-prose ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.page-prose ol {
+  list-style: decimal;
+  padding-left: 1.6em;
+}
+.page-prose li.pg-task {
+  list-style: none;
+  margin-left: -1.3em;
+}
+.page-prose li + li {
+  margin-top: 0.2em;
+}
+.page-prose a {
+  color: var(--signal);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.page-prose strong {
+  font-weight: 650;
+}
+.page-prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.12em 0.36em;
+  border-radius: 4px;
+  background: var(--code);
+  color: var(--red);
+}
+.page-prose pre {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background: var(--code);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.page-prose blockquote {
+  border-left: 3px solid var(--foreground);
+  padding-left: 0.9em;
+}
+.page-prose hr {
+  border-color: var(--border);
+  margin: 1.2em 0;
+}
+.page-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.page-prose th,
+.page-prose td {
+  border: 1px solid var(--border);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.page-prose th {
+  background: var(--muted);
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+/* Markdoc blocks drawn in place in the editor, and attachments. */
+.pg-block {
+  display: block;
+  cursor: text;
+}
+.pg-callout {
+  display: flex;
+  gap: 10px;
+  margin: 4px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.pg-callout[data-type='note'] { background: var(--blue-soft); border-color: transparent; }
+.pg-callout[data-type='tip'] { background: var(--green-soft); border-color: transparent; }
+.pg-callout[data-type='warning'] { background: var(--amber-soft); border-color: transparent; }
+.pg-callout[data-type='danger'] { background: var(--red-soft); border-color: transparent; }
+.pg-callout svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 3px; }
+.pg-callout[data-type='note'] svg { color: var(--blue); }
+.pg-callout[data-type='tip'] svg { color: var(--green); }
+.pg-callout[data-type='warning'] svg { color: var(--amber); }
+.pg-callout[data-type='danger'] svg { color: var(--red); }
+.pg-callout-title { font-weight: 600; }
+.pg-callout p + p { margin-top: 0.4em; }
+.pg-callout code { font-family: var(--font-mono); font-size: 0.86em; padding: 0.1em 0.3em; border-radius: 4px; background: var(--code); }
+.pg-img {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  margin: 6px 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.pg-img-missing {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--faint);
+  font-size: 13px;
+}
+.page-cm .pg-tag {
+  color: var(--signal);
+}
+.page-cm .pg-due {
+  color: var(--blue);
+  font-size: 0.92em;
+}
+.page-cm .pg-prio {
+  color: var(--red);
+  font-size: 0.92em;
+  font-weight: 600;
+}
+.pg-chip[data-kind='file'] {
+  border-bottom-color: color-mix(in oklch, var(--green) 45%, transparent);
+}

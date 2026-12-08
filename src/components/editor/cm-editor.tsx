@@ -1,0 +1,587 @@
+/**
+ * The page editor: CodeMirror 6 with an Obsidian-like live preview.
+ * - Markdown marks hide away from the cursor; bullets, checkboxes, rules, images and links draw
+ *   as widgets. Task lines colour their `@date`, `!priority` and `#tags`.
+ * - Markdoc `{% callout %}` blocks draw as a rendered block until the cursor enters them.
+ * - `[[` opens a page picker, `/` opens the block menu. Pasted files become attachments.
+ */
+import { autocompletion, completionKeymap, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+import { languages } from '@codemirror/language-data';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { EditorState, StateField, type Extension, type Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, dropCursor, keymap, placeholder as cmPlaceholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { tags as t } from '@lezer/highlight';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { api, assetUrl, type PageSummary } from '@/lib/api';
+import { rankGroups } from './link-rank';
+import { IMAGE_RE, SVG, links, type LinkKind } from './links';
+import { findBlocks, renderInner } from './markdoc';
+import './editor.css';
+
+const highlight = HighlightStyle.define([
+  { tag: t.strong, fontWeight: '650' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--faint)' },
+  { tag: t.link, color: 'var(--signal)', textDecoration: 'underline' },
+  { tag: t.url, color: 'var(--faint)' },
+  { tag: t.monospace, fontFamily: 'var(--font-mono)', fontSize: '0.86em', color: 'var(--red)' },
+  { tag: [t.processingInstruction, t.contentSeparator], color: 'var(--faint)' },
+  { tag: [t.keyword, t.operatorKeyword], color: 'var(--purple)' },
+  { tag: [t.string, t.special(t.string)], color: 'var(--green)' },
+  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--blue)' },
+  { tag: [t.comment, t.meta], color: 'var(--faint)' },
+]);
+
+/* Widgets ------------------------------------------------------------- */
+
+/** Title lookups for `[[Title]]` links, kept fresh by the React wrapper. */
+let titleIndex = new Map<string, PageSummary>();
+
+class ChipWidget extends WidgetType {
+  constructor(
+    readonly kind: LinkKind,
+    readonly id: string,
+    readonly label: string,
+  ) {
+    super();
+  }
+  eq(o: ChipWidget) {
+    return o.kind === this.kind && o.id === this.id && o.label === this.label;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'pg-chip';
+    el.dataset.kind = this.kind === 'title' ? 'page' : this.kind;
+    el.dataset.id = this.id;
+    el.dataset.link = this.kind;
+    if (this.kind === 'title' && !titleIndex.has(this.id.toLowerCase())) {
+      el.dataset.missing = 'true';
+      el.title = 'No page has this title yet. Click to create it.';
+    }
+    el.innerHTML = SVG[this.kind];
+    const text = document.createElement('span');
+    text.textContent = this.label || 'Untitled';
+    el.appendChild(text);
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+class BulletWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'pg-bullet';
+    el.textContent = '•';
+    return el;
+  }
+}
+
+class CheckWidget extends WidgetType {
+  constructor(
+    readonly done: boolean,
+    readonly pos: number,
+  ) {
+    super();
+  }
+  eq(o: CheckWidget) {
+    return o.done === this.done && o.pos === this.pos;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('span');
+    el.className = 'pg-check';
+    el.dataset.done = String(this.done);
+    el.setAttribute('role', 'checkbox');
+    el.setAttribute('aria-checked', String(this.done));
+    el.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      // The marker is "[ ]" or "[x]": the letter sits one after the start.
+      view.dispatch({ changes: { from: this.pos + 1, to: this.pos + 2, insert: this.done ? ' ' : 'x' } });
+    });
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class RuleWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'pg-hr';
+    return el;
+  }
+}
+
+class ImageWidget extends WidgetType {
+  constructor(
+    readonly id: string,
+    readonly alt: string,
+  ) {
+    super();
+  }
+  eq(o: ImageWidget) {
+    return o.id === this.id && o.alt === this.alt;
+  }
+  toDOM() {
+    const img = document.createElement('img');
+    img.className = 'pg-img';
+    img.src = assetUrl(this.id);
+    img.alt = this.alt;
+    img.draggable = false;
+    img.onerror = () => {
+      const s = document.createElement('span');
+      s.className = 'pg-img-missing';
+      s.textContent = `Image not found: ${this.alt || this.id}`;
+      img.replaceWith(s);
+    };
+    return img;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+class CalloutWidget extends WidgetType {
+  constructor(
+    readonly type: string,
+    readonly title: string,
+    readonly inner: string,
+    readonly at: number,
+  ) {
+    super();
+  }
+  eq(o: CalloutWidget) {
+    return o.type === this.type && o.title === this.title && o.inner === this.inner && o.at === this.at;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('div');
+    el.className = 'pg-callout pg-block';
+    el.dataset.type = this.type;
+    const icon = this.type === 'tip' ? SVG.tip : this.type === 'warning' || this.type === 'danger' ? SVG.warning : SVG.info;
+    const body = document.createElement('div');
+    body.className = 'min-w-0 flex-1';
+    if (this.title) {
+      const h = document.createElement('div');
+      h.className = 'pg-callout-title';
+      h.textContent = this.title;
+      body.appendChild(h);
+    }
+    const content = document.createElement('div');
+    content.innerHTML = renderInner(this.inner);
+    body.appendChild(content);
+    el.innerHTML = icon;
+    el.appendChild(body);
+    el.addEventListener('mousedown', (e) => {
+      if ((e.target as HTMLElement).closest('a')) return;
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.at + 1 } });
+      view.focus();
+    });
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+/* Live preview (inline) ------------------------------------------------ */
+
+const hidden = Decoration.replace({});
+const lineDeco = (cls: string) => Decoration.line({ class: cls });
+const META_RE = /(^|\s)(@\d{4}-\d{2}-\d{2}|![a-z123]+|#[\p{L}\p{N}_/-]+)/gu;
+
+function preview(view: EditorView): DecorationSet {
+  const { state } = view;
+  const active = new Set<number>();
+  for (const r of state.selection.ranges) {
+    for (let i = state.doc.lineAt(r.from).number; i <= state.doc.lineAt(r.to).number; i++) active.add(i);
+  }
+  const touches = (from: number, to: number) => state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  const out: Range<Decoration>[] = [];
+  // Mark decorations (styling only) stay out of the overlap check below.
+  const marks: Range<Decoration>[] = [];
+  const lineClass = new Map<number, string>();
+  const addLine = (pos: number, cls: string) => {
+    const l = state.doc.lineAt(pos);
+    lineClass.set(l.from, `${lineClass.get(l.from) ?? ''} ${cls}`.trim());
+  };
+  const codeRanges: [number, number][] = [];
+  const taskLines = new Set<number>();
+
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(state).iterate({
+      from,
+      to,
+      enter: (node) => {
+        const name = node.name;
+        const ln = state.doc.lineAt(node.from);
+        const isActive = active.has(ln.number);
+        if (/^ATXHeading[1-6]$/.test(name)) addLine(node.from, `pg-h${Math.min(3, Number(name.slice(-1)))}`);
+        else if (name === 'Blockquote') {
+          for (let p = node.from; p <= node.to; ) {
+            const l = state.doc.lineAt(p);
+            addLine(l.from, 'pg-quote');
+            p = l.to + 1;
+          }
+        } else if (name === 'FencedCode') {
+          codeRanges.push([node.from, node.to]);
+          for (let p = node.from; p <= node.to; ) {
+            const l = state.doc.lineAt(p);
+            addLine(l.from, l.from === node.from || l.to === node.to ? 'pg-code pg-code-edge' : 'pg-code');
+            p = l.to + 1;
+          }
+          return false;
+        } else if (name === 'HorizontalRule' && !isActive) out.push(Decoration.replace({ widget: new RuleWidget() }).range(node.from, node.to));
+        else if (name === 'TaskMarker') taskLines.add(ln.from);
+        if (isActive) return;
+        if (name === 'HeaderMark') out.push(hidden.range(node.from, Math.min(ln.to, node.to + 1)));
+        else if (name === 'EmphasisMark' || name === 'CodeMark' || name === 'StrikethroughMark') out.push(hidden.range(node.from, node.to));
+        else if (name === 'QuoteMark') out.push(hidden.range(node.from, Math.min(ln.to, node.to + 1)));
+        else if (name === 'ListMark' && node.node.parent?.parent?.name === 'BulletList') {
+          const task = node.node.nextSibling?.name === 'Task';
+          if (task) out.push(hidden.range(node.from, Math.min(ln.to, node.to + 1)));
+          else out.push(Decoration.replace({ widget: new BulletWidget() }).range(node.from, node.to));
+        } else if (name === 'TaskMarker') {
+          const done = /x/i.test(state.doc.sliceString(node.from, node.to));
+          out.push(Decoration.replace({ widget: new CheckWidget(done, node.from) }).range(node.from, Math.min(ln.to, node.to + 1)));
+          if (done) marks.push(Decoration.mark({ class: 'pg-task-done' }).range(Math.min(ln.to, node.to + 1), ln.to));
+        }
+      },
+    });
+    for (let pos = from; pos <= to; ) {
+      const l = state.doc.lineAt(pos);
+      const inCode = (a: number, z: number) => codeRanges.some(([c0, c1]) => a >= c0 && z <= c1);
+      // Link chips and images, when the cursor is not on them.
+      for (const m of links(l.text, l.from)) {
+        if (touches(m.from, m.to) || inCode(m.from, m.to)) continue;
+        out.push(Decoration.replace({ widget: new ChipWidget(m.kind, m.id, m.label) }).range(m.from, m.to));
+      }
+      for (const m of l.text.matchAll(IMAGE_RE)) {
+        const a = l.from + m.index!;
+        const z = a + m[0].length;
+        if (touches(a, z) || inCode(a, z)) continue;
+        out.push(Decoration.replace({ widget: new ImageWidget(m[2]!, m[1] ?? '') }).range(a, z));
+      }
+      // Due dates, priorities and tags on task lines.
+      if (taskLines.has(l.from)) {
+        for (const m of l.text.matchAll(META_RE)) {
+          const word = m[2]!;
+          const a = l.from + m.index! + m[1]!.length;
+          const cls = word.startsWith('@') ? 'pg-due' : word.startsWith('!') ? 'pg-prio' : 'pg-tag';
+          marks.push(Decoration.mark({ class: cls }).range(a, a + word.length));
+        }
+      }
+      pos = l.to + 1;
+    }
+  }
+  for (const [pos, cls] of lineClass) out.push(lineDeco(cls).range(pos));
+  out.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
+  // Replacing ranges must not overlap.
+  const clean: Range<Decoration>[] = [];
+  let last = -1;
+  for (const r of out) {
+    const replaces = r.from !== r.to;
+    if (replaces && r.from < last) continue;
+    if (replaces) last = r.to;
+    clean.push(r);
+  }
+  return Decoration.set([...clean, ...marks], true);
+}
+
+const previewPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = preview(view);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.viewportChanged || u.selectionSet) this.decorations = preview(u.view);
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+/* Markdoc blocks (they span lines, so they come from a state field) --- */
+
+function blockDecos(state: EditorState): DecorationSet {
+  const sel = state.selection.ranges;
+  const out: Range<Decoration>[] = [];
+  for (const b of findBlocks(state.doc.toString())) {
+    if (sel.some((r) => r.from <= b.to && r.to >= b.from)) continue;
+    out.push(Decoration.replace({ widget: new CalloutWidget(b.type, b.title, b.inner, b.from), block: true }).range(b.from, b.to));
+  }
+  return Decoration.set(out, true);
+}
+
+const blockField = StateField.define<DecorationSet>({
+  create: (s) => blockDecos(s),
+  update: (deco, tr) => (tr.docChanged || tr.selection ? blockDecos(tr.state) : deco),
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/* Completion: [[ links and / blocks ------------------------------------ */
+
+type Opt = Completion & { glyph?: string; svg?: keyof typeof SVG };
+
+interface Ctx {
+  pageId: string;
+  onAction(action: SlashAction): void;
+}
+
+function linkSource(getCtx: () => Ctx) {
+  return async (cx: CompletionContext): Promise<CompletionResult | null> => {
+    const line = cx.state.doc.lineAt(cx.pos);
+    const before = line.text.slice(0, cx.pos - line.from);
+    const m = /\[\[(?:page:)?([^[\]\n|:]*)$/.exec(before);
+    if (!m) return null;
+    const from = cx.pos - m[0].length + 2;
+    const q = m[1]!.trim();
+    let pages: PageSummary[];
+    try {
+      pages = q ? (await api.search(q, 30)).map((h) => h.page) : await api.recent(12);
+    } catch {
+      return null;
+    }
+    if (cx.aborted) return null;
+    const self = getCtx().pageId;
+    pages = pages.filter((p) => p.id !== self);
+    const [ranked] = rankGroups<PageSummary>(q, [{ items: pages, fields: (p) => [p.title] }]);
+    const apply = (id: string, title: string) => (view: EditorView, _c: Completion, f: number, to: number) => {
+      const end = view.state.doc.sliceString(to, to + 2) === ']]' ? to + 2 : to;
+      const insert = `page:${id}|${(title || 'Untitled').replace(/[\]|\n]/g, ' ').trim()}]]`;
+      view.dispatch({ changes: { from: f, to: end, insert }, selection: { anchor: f + insert.length } });
+    };
+    const options: Opt[] = (ranked ?? []).slice(0, 15).map((p) => ({ label: p.title || 'Untitled', detail: p.kind === 'database' ? 'Database' : undefined, section: q ? 'Pages' : 'Recent', svg: 'page', apply: apply(p.id, p.title) }));
+    if (q) {
+      options.push({
+        label: `New page "${q}"`,
+        section: 'Create',
+        glyph: '+',
+        apply: (view, _c, f, to) => {
+          const end = view.state.doc.sliceString(to, to + 2) === ']]' ? to + 2 : to;
+          view.dispatch({ changes: { from: f - 2, to: end, insert: '' } });
+          getCtx().onAction({ kind: 'new-page', title: q, at: f - 2 });
+        },
+      });
+    }
+    if (!options.length) options.push({ label: 'No pages yet', detail: 'Type a title', apply: () => {} });
+    return { from, options, filter: false };
+  };
+}
+
+export type SlashAction = { kind: 'attach'; at: number } | { kind: 'new-page'; title: string; at: number } | { kind: 'sub-database'; at: number };
+
+interface SlashItem {
+  label: string;
+  detail: string;
+  glyph: string;
+  insert?: string;
+  /** Where the cursor goes inside `insert` (default: the end). */
+  cursor?: number;
+  then?: 'link' | 'attach' | 'new-page' | 'sub-database';
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+const SLASH: SlashItem[] = [
+  { label: 'Heading 1', detail: '#', glyph: 'H1', insert: '# ' },
+  { label: 'Heading 2', detail: '##', glyph: 'H2', insert: '## ' },
+  { label: 'Heading 3', detail: '###', glyph: 'H3', insert: '### ' },
+  { label: 'Checklist', detail: '- [ ]', glyph: '☐', insert: '- [ ] ' },
+  { label: 'Bulleted list', detail: '-', glyph: '•', insert: '- ' },
+  { label: 'Numbered list', detail: '1.', glyph: '1.', insert: '1. ' },
+  { label: 'Quote', detail: '>', glyph: '❝', insert: '> ' },
+  { label: 'Divider', detail: '---', glyph: '—', insert: '---\n' },
+  { label: 'Code', detail: '```', glyph: '{}', insert: '```\n\n```', cursor: 4 },
+  { label: 'Table', detail: '| |', glyph: '▦', insert: '| Item | Notes |\n| --- | --- |\n|  |  |\n' },
+  { label: 'Callout', detail: 'note', glyph: 'i', insert: '{% callout type="note" %}\n\n{% /callout %}', cursor: 26 },
+  { label: 'Warning callout', detail: 'warning', glyph: '!', insert: '{% callout type="warning" %}\n\n{% /callout %}', cursor: 29 },
+  { label: 'Due date', detail: '@today', glyph: '@', insert: '' },
+  { label: 'Link to page', detail: '[[', glyph: '↗', insert: '[[', then: 'link' },
+  { label: 'New sub-page', detail: 'page', glyph: '+', then: 'new-page' },
+  { label: 'New database', detail: 'table', glyph: '▤', then: 'sub-database' },
+  { label: 'Attach file…', detail: 'file', glyph: '⎘', then: 'attach' },
+];
+
+function slashSource(getCtx: () => Ctx) {
+  return (cx: CompletionContext): CompletionResult | null => {
+    const line = cx.state.doc.lineAt(cx.pos);
+    const before = line.text.slice(0, cx.pos - line.from);
+    const m = /(?:^|\s)\/([\w ]{0,20})$/.exec(before);
+    if (!m || /\[\[/.test(before.slice(-30))) return null;
+    const from = cx.pos - m[1]!.length;
+    return {
+      from,
+      filter: true,
+      options: SLASH.map(
+        (s): Opt => ({
+          label: s.label,
+          detail: s.detail,
+          glyph: s.glyph,
+          apply: (view, _c, afterSlash, to) => {
+            const f = afterSlash - 1;
+            if (s.then === 'attach' || s.then === 'new-page' || s.then === 'sub-database') {
+              view.dispatch({ changes: { from: f, to, insert: '' } });
+              getCtx().onAction(s.then === 'attach' ? { kind: 'attach', at: f } : s.then === 'new-page' ? { kind: 'new-page', title: '', at: f } : { kind: 'sub-database', at: f });
+              return;
+            }
+            const insert = s.label === 'Due date' ? `@${today()} ` : (s.insert ?? '');
+            // Blocks start on their own line.
+            const lineStart = view.state.doc.lineAt(f).from;
+            const inline = s.label === 'Due date' || s.then === 'link';
+            const pre = f > lineStart && !inline ? '\n' : '';
+            view.dispatch({ changes: { from: f, to, insert: pre + insert }, selection: { anchor: f + pre.length + (s.cursor ?? insert.length) } });
+            if (s.then === 'link') setTimeout(() => startCompletion(view), 0);
+          },
+        }),
+      ),
+    };
+  };
+}
+
+const optionIcon = {
+  render(c: Completion) {
+    const o = c as Opt;
+    const el = document.createElement('span');
+    el.className = 'pg-opt-icon';
+    if (o.svg) el.innerHTML = SVG[o.svg];
+    else el.textContent = o.glyph ?? '';
+    return el;
+  },
+  position: 20,
+};
+
+/* React wrapper ------------------------------------------------------- */
+
+export interface EditorHandle {
+  focus(): void;
+  /** Insert at `at` (or the cursor). */
+  insert(text: string, at?: number): void;
+  setValue(text: string): void;
+}
+
+export interface EditorProps {
+  pageId: string;
+  value: string;
+  titles: Map<string, PageSummary>;
+  onChange(text: string): void;
+  onOpenLink(kind: LinkKind, id: string): void;
+  onAction(action: SlashAction): void;
+  /** Files pasted or dropped: add them to the vault and return the text to insert. */
+  onFiles(files: File[]): Promise<string>;
+  placeholder?: string;
+}
+
+export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(props, ref) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  titleIndex = props.titles;
+
+  useImperativeHandle(ref, () => ({
+    focus: () => view.current?.focus(),
+    insert: (text, at) => {
+      const v = view.current;
+      if (!v) return;
+      const pos = Math.min(at ?? v.state.selection.main.from, v.state.doc.length);
+      v.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length }, scrollIntoView: true });
+      v.focus();
+    },
+    setValue: (text) => {
+      const v = view.current;
+      if (v && v.state.doc.toString() !== text) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+    },
+  }));
+
+  useEffect(() => {
+    if (!host.current) return;
+    const ctx = (): Ctx => ({ pageId: latest.current.pageId, onAction: (a) => latest.current.onAction(a) });
+    const takeFiles = (files: File[], at: number, v: EditorView) => {
+      void latest.current.onFiles(files).then((text) => {
+        if (!text) return;
+        const pos = Math.min(at, v.state.doc.length);
+        v.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length } });
+      });
+    };
+    const extensions: Extension[] = [
+      history(),
+      drawSelection(),
+      dropCursor(),
+      EditorView.lineWrapping,
+      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      syntaxHighlighting(highlight),
+      previewPlugin,
+      blockField,
+      search({ top: true }),
+      highlightSelectionMatches(),
+      autocompletion({ override: [linkSource(ctx), slashSource(ctx)], icons: false, addToOptions: [optionIcon], activateOnTyping: true }),
+      keymap.of([indentWithTab, ...completionKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
+      EditorView.domEventHandlers({
+        mousedown(e) {
+          const chip = (e.target as HTMLElement).closest<HTMLElement>('.pg-chip');
+          if (!chip?.dataset.id) return false;
+          e.preventDefault();
+          latest.current.onOpenLink(chip.dataset.link as LinkKind, chip.dataset.id);
+          return true;
+        },
+        paste(e, v) {
+          const data = e.clipboardData;
+          if (!data) return false;
+          const files = [...data.files].length ? [...data.files] : [...data.items].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter((f): f is File => !!f);
+          if (!files.length) return false;
+          e.preventDefault();
+          takeFiles(files, v.state.selection.main.from, v);
+          return true;
+        },
+        drop(e, v) {
+          const files = [...(e.dataTransfer?.files ?? [])];
+          if (!files.length) return false;
+          e.preventDefault();
+          const at = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.from;
+          takeFiles(files, at, v);
+          return true;
+        },
+      }),
+      EditorView.updateListener.of((u) => {
+        if (!u.docChanged) return;
+        latest.current.onChange(u.state.doc.toString());
+        if (u.transactions.some((tr) => tr.isUserEvent('input'))) {
+          const pos = u.state.selection.main.head;
+          const l = u.state.doc.lineAt(pos);
+          const before = l.text.slice(0, pos - l.from);
+          if (/\[\[[^[\]\n|]*$/.test(before) || /(?:^|\s)\/[\w ]{0,20}$/.test(before)) setTimeout(() => startCompletion(u.view), 0);
+        }
+      }),
+      EditorView.contentAttributes.of({ 'aria-label': 'Page text', spellcheck: 'true' }),
+    ];
+    if (latest.current.placeholder) extensions.push(cmPlaceholder(latest.current.placeholder));
+    const v = new EditorView({ parent: host.current, state: EditorState.create({ doc: latest.current.value, extensions }) });
+    view.current = v;
+    return () => {
+      v.destroy();
+      view.current = null;
+    };
+    // Created once per page; later values come through setValue.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Title links redraw when pages are added or renamed.
+  useEffect(() => {
+    const v = view.current;
+    if (v) v.dispatch({ selection: v.state.selection });
+  }, [props.titles]);
+
+  return <div ref={host} className="page-cm" />;
+});

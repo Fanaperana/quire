@@ -1,0 +1,16 @@
+{
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        "default",
+        {
+          "identifier": "dev-mcp-bridge",
+          "description": "pnpm dev:app only (debug build with the mcp-bridge feature): lets the Tauri MCP server drive the window for UI tests. Never in a release build.",
+          "windows": ["main"],
+          "permissions": ["mcp-bridge:default"]
+        }
+      ]
+    }
+  }
+}

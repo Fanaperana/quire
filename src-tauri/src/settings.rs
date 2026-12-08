@@ -1,0 +1,94 @@
+//! Known vaults and app settings, in the app config folder as plain JSON. Paths and names only:
+//! never keys, tokens or page data.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Workspace {
+    pub path: String,
+    pub name: String,
+    pub last_opened: Option<String>,
+    #[serde(default)]
+    pub exists: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AppSettings {
+    /// Lock after this many idle minutes. 0 turns auto-lock off.
+    pub auto_lock_minutes: u32,
+    /// Sync every this many minutes when a remote is set. 0 = only by hand.
+    pub sync_minutes: u32,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        AppSettings { auto_lock_minutes: 15, sync_minutes: 5 }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct File {
+    workspaces: Vec<Workspace>,
+    #[serde(default)]
+    settings: AppSettings,
+}
+
+pub struct Settings {
+    path: PathBuf,
+    data: File,
+}
+
+impl Settings {
+    pub fn load(dir: &Path) -> Settings {
+        let path = dir.join("quire.json");
+        let data = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        Settings { path, data }
+    }
+
+    fn save(&self) -> std::io::Result<()> {
+        if let Some(d) = self.path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let tmp = self.path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.data)?)?;
+        std::fs::rename(tmp, &self.path)
+    }
+
+    pub fn list(&self) -> Vec<Workspace> {
+        let mut v = self.data.workspaces.clone();
+        for w in &mut v {
+            w.exists = quire_core::vault::is_vault(Path::new(&w.path));
+        }
+        v.sort_by(|a, b| b.last_opened.cmp(&a.last_opened));
+        v
+    }
+
+    pub fn upsert(&mut self, path: &str, name: &str) -> std::io::Result<()> {
+        let now = quire_core::now();
+        match self.data.workspaces.iter_mut().find(|w| w.path == path) {
+            Some(w) => {
+                w.name = name.into();
+                w.last_opened = Some(now);
+            }
+            None => self.data.workspaces.push(Workspace { path: path.into(), name: name.into(), last_opened: Some(now), exists: true }),
+        }
+        self.save()
+    }
+
+    pub fn forget(&mut self, path: &str) -> std::io::Result<()> {
+        self.data.workspaces.retain(|w| w.path != path);
+        self.save()
+    }
+
+    pub fn app(&self) -> AppSettings {
+        self.data.settings.clone()
+    }
+
+    pub fn set_app(&mut self, s: AppSettings) -> std::io::Result<()> {
+        self.data.settings = s;
+        self.save()
+    }
+}

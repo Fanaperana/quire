@@ -1,0 +1,578 @@
+//! Tauri shell: holds the unlocked vault, exposes commands, serves decrypted attachments to the
+//! web view through the `quire://` protocol (from memory, never from disk), auto-locks when
+//! idle, and syncs in the background when a remote is set.
+
+mod protocol;
+mod settings;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use quire_core::change::{self, AuditEntry, Change};
+use quire_core::model::Page;
+use quire_core::query::{self, Hit, PageSummary};
+use quire_core::sync::{self, HttpRemote, RemoteConfig, Report};
+use quire_core::tasks::Task;
+use quire_core::vault::{self, VaultInfo};
+use quire_core::Vault;
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use settings::{AppSettings, Settings, Workspace};
+
+pub struct AppState {
+    pub vault: RwLock<Option<Arc<Vault>>>,
+    settings: Mutex<Settings>,
+    last_activity: Mutex<Instant>,
+    /// Serializes unlock, lock and the auto-lock decision.
+    transition: Mutex<()>,
+    syncing: AtomicBool,
+    last_sync: Mutex<Option<Result<Report, String>>>,
+}
+
+type Res<T> = Result<T, String>;
+
+fn e(err: impl std::fmt::Display) -> String {
+    err.to_string()
+}
+
+impl AppState {
+    fn vault(&self) -> Res<Arc<Vault>> {
+        self.vault.read().map_err(e)?.clone().ok_or_else(|| "the vault is locked".to_string())
+    }
+
+    fn lock(&self) {
+        let _t = self.transition.lock();
+        if let Ok(mut v) = self.vault.write() {
+            *v = None;
+        }
+        if let Ok(mut s) = self.last_sync.lock() {
+            *s = None;
+        }
+    }
+
+    fn touch(&self) {
+        if let Ok(mut t) = self.last_activity.lock() {
+            *t = Instant::now();
+        }
+    }
+}
+
+/// Run blocking core work off the UI thread.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> quire_core::Result<T> + Send + 'static) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(e)?.map_err(e)
+}
+
+fn open_session(st: &AppState, v: Vault) -> Res<VaultInfo> {
+    let _t = st.transition.lock().map_err(e)?;
+    let info = v.info().map_err(e)?;
+    st.touch();
+    *st.vault.write().map_err(e)? = Some(Arc::new(v));
+    if let Ok(mut s) = st.settings.lock() {
+        let _ = s.upsert(&info.dir, &info.name);
+    }
+    Ok(info)
+}
+
+/* Vault lifecycle ------------------------------------------------------------ */
+
+#[derive(Serialize)]
+struct LockState {
+    unlocked: bool,
+    info: Option<VaultInfo>,
+}
+
+#[tauri::command]
+fn lock_state(st: State<AppState>) -> Res<LockState> {
+    let v = st.vault.read().map_err(e)?.clone();
+    Ok(LockState { unlocked: v.is_some(), info: v.and_then(|v| v.info().ok()) })
+}
+
+#[tauri::command]
+fn workspaces_list(st: State<AppState>) -> Res<Vec<Workspace>> {
+    Ok(st.settings.lock().map_err(e)?.list())
+}
+
+#[tauri::command]
+fn workspace_forget(st: State<AppState>, path: String) -> Res<()> {
+    st.settings.lock().map_err(e)?.forget(&path).map_err(e)
+}
+
+/// A suggested folder for a new vault: `Documents/Quire/<name>`, made unique.
+#[tauri::command]
+fn default_vault_dir(app: AppHandle, name: String) -> Res<String> {
+    let docs = app.path().document_dir().or_else(|_| app.path().home_dir()).map_err(e)?;
+    let clean: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '-' }).collect::<String>().trim().to_string();
+    let base = docs.join("Quire").join(if clean.is_empty() { "Vault".into() } else { clean });
+    let mut p = base.clone();
+    let mut i = 2;
+    while p.exists() {
+        p = PathBuf::from(format!("{} {i}", base.display()));
+        i += 1;
+    }
+    Ok(p.display().to_string())
+}
+
+#[derive(Serialize)]
+struct Created {
+    info: VaultInfo,
+    recovery_key: String,
+}
+
+#[tauri::command]
+async fn vault_create(st: State<'_, AppState>, path: String, name: String, passphrase: String) -> Res<Created> {
+    let (v, recovery_key) = blocking(move || Vault::create(&PathBuf::from(path), &name, &passphrase)).await?;
+    seed_welcome(&v);
+    let info = open_session(&st, v)?;
+    Ok(Created { info, recovery_key })
+}
+
+#[tauri::command]
+async fn vault_unlock(st: State<'_, AppState>, path: String, secret: String, recovery: bool) -> Res<VaultInfo> {
+    if !vault::is_vault(&PathBuf::from(&path)) {
+        return Err(format!("there is no Quire vault in {path}"));
+    }
+    let v = blocking(move || Vault::unlock(&PathBuf::from(path), &secret, recovery)).await?;
+    open_session(&st, v)
+}
+
+#[tauri::command]
+fn vault_lock(app: AppHandle, st: State<AppState>) {
+    st.lock();
+    let _ = app.emit("locked", ());
+}
+
+#[tauri::command]
+fn vault_info(st: State<AppState>) -> Res<VaultInfo> {
+    st.vault()?.info().map_err(e)
+}
+
+#[tauri::command]
+async fn vault_change_passphrase(st: State<'_, AppState>, current: String, new: String) -> Res<()> {
+    let v = st.vault()?;
+    blocking(move || v.change_passphrase(&current, &new)).await
+}
+
+/* Pages ---------------------------------------------------------------------- */
+
+#[tauri::command]
+fn tree(st: State<AppState>) -> Res<Vec<PageSummary>> {
+    Ok(query::tree(&*st.vault()?.state().map_err(e)?))
+}
+
+#[derive(Serialize)]
+struct PageView {
+    page: Page,
+    path: Vec<PageSummary>,
+    backlinks: Vec<PageSummary>,
+    /// Child pages (not database rows).
+    children: Vec<PageSummary>,
+    /// Rows, when the page is a database.
+    rows: Vec<Page>,
+    /// When this page is a database row: its database (for the column definitions).
+    database: Option<Page>,
+}
+
+#[tauri::command]
+fn page_get(st: State<AppState>, id: String) -> Res<PageView> {
+    let v = st.vault()?;
+    let s = v.state().map_err(e)?;
+    let page = s.pages.get(&id).filter(|p| !p.purged).cloned().ok_or_else(|| "this page no longer exists".to_string())?;
+    let database = page.parent.as_deref().and_then(|p| s.pages.get(p)).filter(|d| d.kind == quire_core::model::PageKind::Database).cloned();
+    let rows = if page.kind == quire_core::model::PageKind::Database { query::rows(&s, &id) } else { vec![] };
+    let children = if page.kind == quire_core::model::PageKind::Page { query::tree(&s).into_iter().filter(|c| c.parent.as_deref() == Some(id.as_str())).collect() } else { vec![] };
+    Ok(PageView { path: query::path(&s, &id), backlinks: query::backlinks(&s, &id), children, rows, database, page })
+}
+
+#[tauri::command]
+fn search(st: State<AppState>, q: String, limit: Option<usize>) -> Res<Vec<Hit>> {
+    Ok(query::search(&*st.vault()?.state().map_err(e)?, &q, limit.unwrap_or(30)))
+}
+
+#[tauri::command]
+fn recent(st: State<AppState>, limit: Option<usize>) -> Res<Vec<PageSummary>> {
+    Ok(query::recent(&*st.vault()?.state().map_err(e)?, limit.unwrap_or(12)))
+}
+
+#[tauri::command]
+fn trash(st: State<AppState>) -> Res<Vec<PageSummary>> {
+    Ok(query::trash(&*st.vault()?.state().map_err(e)?))
+}
+
+#[tauri::command]
+fn tasks(st: State<AppState>) -> Res<Vec<Task>> {
+    Ok(query::all_tasks(&*st.vault()?.state().map_err(e)?))
+}
+
+#[tauri::command]
+async fn apply(st: State<'_, AppState>, change: Change) -> Res<Value> {
+    let v = st.vault()?;
+    blocking(move || change::apply(&v, change)).await
+}
+
+#[tauri::command]
+fn audit_list(st: State<AppState>, limit: Option<usize>) -> Res<Vec<AuditEntry>> {
+    change::recent_audit(&*st.vault()?, limit.unwrap_or(50)).map_err(e)
+}
+
+/* Attachments ---------------------------------------------------------------- */
+
+#[derive(Serialize)]
+struct AddedAsset {
+    id: String,
+    name: String,
+    mime: String,
+}
+
+fn mime_for(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "txt" | "md" => "text/plain",
+        "mp4" => "video/mp4",
+        "mp3" => "audio/mpeg",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Add files chosen in the open dialog to a page.
+#[tauri::command]
+async fn assets_add_paths(st: State<'_, AppState>, page: String, paths: Vec<String>) -> Res<Vec<AddedAsset>> {
+    let v = st.vault()?;
+    blocking(move || {
+        let mut out = Vec::new();
+        for p in paths {
+            let bytes = std::fs::read(&p)?;
+            let name = PathBuf::from(&p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+            let mime = mime_for(&name).to_string();
+            let r = change::apply(&v, Change::AddAsset { name: name.clone(), mime: mime.clone(), page: Some(page.clone()), bytes })?;
+            out.push(AddedAsset { id: r["id"].as_str().unwrap_or_default().into(), name, mime });
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Add pasted or dropped bytes (raw body; name, mime and page in headers).
+#[tauri::command]
+async fn asset_add_bytes(st: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Res<AddedAsset> {
+    let v = st.vault()?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected file bytes".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
+    let name = h("x-name").map(|n| percent_decode(&n).chars().filter(|c| !c.is_control()).collect::<String>()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "pasted".into());
+    let page = h("x-page").ok_or("missing page")?;
+    let mime = h("x-mime").filter(|m| !m.is_empty()).unwrap_or_else(|| mime_for(&name).into());
+    let bytes = bytes.clone();
+    blocking(move || {
+        let r = change::apply(&v, Change::AddAsset { name: name.clone(), mime: mime.clone(), page: Some(page), bytes })?;
+        Ok(AddedAsset { id: r["id"].as_str().unwrap_or_default().into(), name, mime })
+    })
+    .await
+}
+
+/// `encodeURIComponent` undone (header values must be ASCII).
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[derive(Serialize)]
+struct AssetInfo {
+    id: String,
+    name: String,
+    mime: String,
+    size: u64,
+    page: Option<String>,
+    created_at: String,
+}
+
+#[tauri::command]
+fn assets_list(st: State<AppState>, page: Option<String>) -> Res<Vec<AssetInfo>> {
+    let v = st.vault()?;
+    let s = v.state().map_err(e)?;
+    let mut out: Vec<AssetInfo> = s
+        .assets
+        .values()
+        .filter(|a| !a.purged && (page.is_none() || a.page == page))
+        .map(|a| AssetInfo { id: a.id.clone(), name: a.name.clone(), mime: a.mime.clone(), size: a.size, page: a.page.clone(), created_at: a.created_at.clone() })
+        .collect();
+    out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(out)
+}
+
+/// Save a decrypted copy where the user chose in the save dialog.
+#[tauri::command]
+async fn asset_save(st: State<'_, AppState>, id: String, path: String) -> Res<()> {
+    let v = st.vault()?;
+    blocking(move || {
+        let blob = v.state()?.assets.get(&id).filter(|a| !a.purged).map(|a| a.blob.clone()).ok_or_else(|| quire_core::Error::NotFound("attachment".into()))?;
+        let bytes = v.blobs.get(&blob)?;
+        std::fs::write(&path, &bytes[..])?;
+        change::audit(&v, "asset.export", Some(&id))
+    })
+    .await
+}
+
+/* Sync ----------------------------------------------------------------------- */
+
+#[derive(Serialize)]
+struct SyncStatus {
+    config: Option<RemoteConfigView>,
+    running: bool,
+    last: Option<Report>,
+    error: Option<String>,
+}
+
+/// The remote settings without the token.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum RemoteConfigView {
+    Folder { path: String },
+    Server { url: String },
+}
+
+#[tauri::command]
+fn sync_status(st: State<AppState>) -> Res<SyncStatus> {
+    let v = st.vault()?;
+    let config = sync::load_config(&v).map_err(e)?.map(|c| match c {
+        RemoteConfig::Folder { path } => RemoteConfigView::Folder { path },
+        RemoteConfig::Server { url, .. } => RemoteConfigView::Server { url },
+    });
+    let last = st.last_sync.lock().map_err(e)?.clone();
+    let (last, error) = match last {
+        Some(Ok(r)) => (Some(r), None),
+        Some(Err(m)) => (None, Some(m)),
+        None => (None, None),
+    };
+    Ok(SyncStatus { config, running: st.syncing.load(Ordering::SeqCst), last, error })
+}
+
+#[tauri::command]
+async fn sync_configure(app: AppHandle, st: State<'_, AppState>, config: Option<RemoteConfig>) -> Res<()> {
+    let v = st.vault()?;
+    if let Some(RemoteConfig::Folder { path }) = &config {
+        let p = PathBuf::from(path);
+        if p.starts_with(v.dir()) || v.dir().starts_with(&p) {
+            return Err("choose a folder outside the vault folder".into());
+        }
+    }
+    blocking(move || sync::save_config(&v, config.as_ref())).await?;
+    if let Ok(mut s) = st.last_sync.lock() {
+        *s = None;
+    }
+    run_sync(&app).await.map(|_| ())
+}
+
+#[tauri::command]
+async fn sync_now(app: AppHandle) -> Res<Report> {
+    run_sync(&app).await
+}
+
+/// One sync at a time; emits `synced` (and `vault-changed` when files came in).
+async fn run_sync(app: &AppHandle) -> Res<Report> {
+    let st = app.state::<AppState>();
+    let v = st.vault()?;
+    let Some(cfg) = sync::load_config(&v).map_err(e)? else { return Err("no sync remote is set".into()) };
+    if st.syncing.swap(true, Ordering::SeqCst) {
+        return Err("a sync is already running".into());
+    }
+    let _ = app.emit("sync-state", true);
+    let res = blocking(move || sync::sync(&v, &cfg)).await;
+    st.syncing.store(false, Ordering::SeqCst);
+    if let Ok(mut s) = st.last_sync.lock() {
+        *s = Some(res.clone());
+    }
+    let _ = app.emit("sync-state", false);
+    if let Ok(r) = &res
+        && (r.pulled > 0 || r.conflicts > 0)
+    {
+        let _ = app.emit("vault-changed", ());
+    }
+    res
+}
+
+#[derive(Serialize)]
+struct RemoteVault {
+    id: String,
+    name: String,
+}
+
+#[tauri::command]
+async fn server_vaults(url: String, token: String) -> Res<Vec<RemoteVault>> {
+    blocking(move || Ok(HttpRemote::list_vaults(&url, &token)?.into_iter().map(|(id, name)| RemoteVault { id, name }).collect())).await
+}
+
+/// Copy a vault from a remote into a new folder, unlock it, and keep that remote for sync.
+#[tauri::command]
+async fn vault_clone(st: State<'_, AppState>, path: String, config: RemoteConfig, vault_id: Option<String>, passphrase: String) -> Res<VaultInfo> {
+    let dir = PathBuf::from(&path);
+    let v = blocking(move || {
+        let remote: Box<dyn sync::Remote> = match &config {
+            RemoteConfig::Folder { path } => Box::new(sync::FolderRemote { root: PathBuf::from(path) }),
+            RemoteConfig::Server { url, token } => Box::new(HttpRemote::new(url, vault_id.as_deref().unwrap_or_default(), token)?),
+        };
+        sync::clone_into(remote.as_ref(), &dir)?;
+        let v = match Vault::unlock(&dir, &passphrase, false) {
+            Ok(v) => v,
+            Err(err) => {
+                // Do not leave a copy nobody can open behind.
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(err);
+            }
+        };
+        sync::save_config(&v, Some(&config))?;
+        Ok(v)
+    })
+    .await?;
+    open_session(&st, v)
+}
+
+/* Settings ------------------------------------------------------------------- */
+
+#[tauri::command]
+fn settings_get(st: State<AppState>) -> Res<AppSettings> {
+    Ok(st.settings.lock().map_err(e)?.app())
+}
+
+#[tauri::command]
+fn settings_set(st: State<AppState>, settings: AppSettings) -> Res<()> {
+    st.settings.lock().map_err(e)?.set_app(settings).map_err(e)
+}
+
+/// Called by the UI on user input so a person reading a page is not locked out.
+#[tauri::command]
+fn touch(st: State<AppState>) {
+    st.touch();
+}
+
+/* Background ----------------------------------------------------------------- */
+
+fn start_timers(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut last_auto_sync = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_secs(15));
+            let st = app.state::<AppState>();
+            let s = st.settings.lock().map(|s| s.app()).unwrap_or_default();
+            if s.auto_lock_minutes > 0 {
+                let limit = Duration::from_secs(u64::from(s.auto_lock_minutes) * 60);
+                let idle = st.last_activity.lock().map(|t| t.elapsed()).unwrap_or_default();
+                let unlocked = st.vault.read().map(|v| v.is_some()).unwrap_or(false);
+                if unlocked && idle > limit {
+                    st.lock();
+                    let _ = app.emit("locked", ());
+                    continue;
+                }
+            }
+            let unlocked = st.vault.read().map(|v| v.is_some()).unwrap_or(false);
+            if unlocked && s.sync_minutes > 0 && last_auto_sync.elapsed() > Duration::from_secs(u64::from(s.sync_minutes) * 60) {
+                last_auto_sync = Instant::now();
+                let has_remote = st.vault().ok().and_then(|v| sync::load_config(&v).ok().flatten()).is_some();
+                if has_remote {
+                    let app2 = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = run_sync(&app2).await;
+                    });
+                }
+            }
+        }
+    });
+}
+
+/// A first page so a new vault is not empty, showing what the editor can do.
+fn seed_welcome(v: &Vault) {
+    let body = include_str!("welcome.md");
+    let _ = change::apply(v, Change::CreatePage { parent: None, kind: Default::default(), title: "Welcome to Quire".into(), icon: Some("sparkles".into()), body: body.into(), props: Default::default(), schema: vec![] });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(all(debug_assertions, feature = "mcp-bridge"))]
+    let builder = builder.plugin(tauri_plugin_mcp_bridge::init_with_config(tauri_plugin_mcp_bridge::Config::localhost_only()));
+    builder
+        .register_asynchronous_uri_scheme_protocol("quire", protocol::handle)
+        .setup(|app| {
+            let dir = app.path().app_config_dir()?;
+            app.manage(AppState {
+                vault: RwLock::new(None),
+                settings: Mutex::new(Settings::load(&dir)),
+                last_activity: Mutex::new(Instant::now()),
+                transition: Mutex::new(()),
+                syncing: AtomicBool::new(false),
+                last_sync: Mutex::new(None),
+            });
+            start_timers(app.handle().clone());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                window.state::<AppState>().lock();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            lock_state,
+            workspaces_list,
+            workspace_forget,
+            default_vault_dir,
+            vault_create,
+            vault_unlock,
+            vault_lock,
+            vault_info,
+            vault_change_passphrase,
+            vault_clone,
+            server_vaults,
+            tree,
+            page_get,
+            search,
+            recent,
+            trash,
+            tasks,
+            apply,
+            audit_list,
+            assets_add_paths,
+            asset_add_bytes,
+            assets_list,
+            asset_save,
+            sync_status,
+            sync_configure,
+            sync_now,
+            settings_get,
+            settings_set,
+            touch,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Quire");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn percent_decode_round_trip() {
+        assert_eq!(super::percent_decode("Scan%20%C3%A9t%C3%A9.png"), "Scan été.png");
+        assert_eq!(super::percent_decode("100%"), "100%");
+        assert_eq!(super::percent_decode("%zz"), "%zz");
+    }
+}

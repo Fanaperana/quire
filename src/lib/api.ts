@@ -1,0 +1,211 @@
+// Typed wrappers of every Tauri command. Interfaces mirror the Rust structs (snake_case).
+import { invoke } from '@tauri-apps/api/core';
+
+export type PageKind = 'page' | 'database';
+export type PropKind = 'text' | 'number' | 'select' | 'multi_select' | 'status' | 'date' | 'checkbox' | 'person' | 'url';
+export type Hue = 'gray' | 'blue' | 'green' | 'amber' | 'red' | 'purple' | 'pink' | 'teal' | 'signal';
+
+export interface SelectOption {
+  name: string;
+  color: Hue;
+}
+export interface PropDef {
+  id: string;
+  name: string;
+  kind: PropKind;
+  options: SelectOption[];
+}
+export type PropValue = string | number | boolean | string[] | null;
+
+export interface DbView {
+  layout?: 'table' | 'board' | 'list';
+  group_by?: string;
+  sort?: { prop: string; desc: boolean } | null;
+  filter?: string;
+}
+
+export interface Page {
+  id: string;
+  parent: string | null;
+  kind: PageKind;
+  title: string;
+  icon: string | null;
+  body: string;
+  props: Record<string, PropValue>;
+  schema: PropDef[];
+  view: DbView | null;
+  order: number;
+  favorite: boolean;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  rev: number;
+  device: string;
+}
+
+export interface PageSummary {
+  id: string;
+  parent: string | null;
+  kind: PageKind;
+  title: string;
+  icon: string | null;
+  order: number;
+  favorite: boolean;
+  updated_at: string;
+  created_at: string;
+  deleted_at: string | null;
+  children: number;
+}
+
+export interface PageView {
+  page: Page;
+  path: PageSummary[];
+  backlinks: PageSummary[];
+  children: PageSummary[];
+  rows: Page[];
+  database: Page | null;
+}
+
+export interface Hit {
+  page: PageSummary;
+  snippet: string;
+  score: number;
+}
+
+export interface Task {
+  page: string;
+  page_title: string;
+  line: number | null;
+  text: string;
+  done: boolean;
+  due: string | null;
+  priority: 'high' | 'medium' | 'low' | null;
+  tags: string[];
+}
+
+export interface VaultInfo {
+  id: string;
+  name: string;
+  dir: string;
+  created_at: string;
+  device: string;
+  pages: number;
+  attachments: number;
+  disk_bytes: number;
+  warnings: string[];
+}
+
+export interface Workspace {
+  path: string;
+  name: string;
+  last_opened: string | null;
+  exists: boolean;
+}
+
+export interface AssetInfo {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  page: string | null;
+  created_at: string;
+}
+
+export interface AddedAsset {
+  id: string;
+  name: string;
+  mime: string;
+}
+
+export interface AuditEntry {
+  at: string;
+  op: string;
+  target: string | null;
+}
+
+export type RemoteConfig = { kind: 'folder'; path: string } | { kind: 'server'; url: string; token: string };
+export type RemoteView = { kind: 'folder'; path: string } | { kind: 'server'; url: string };
+
+export interface SyncReport {
+  pulled: number;
+  pushed: number;
+  conflicts: number;
+  skipped: string[];
+  at: string;
+}
+
+export interface SyncStatus {
+  config: RemoteView | null;
+  running: boolean;
+  last: SyncReport | null;
+  error: string | null;
+}
+
+export interface AppSettings {
+  auto_lock_minutes: number;
+  sync_minutes: number;
+}
+
+export interface PagePatch {
+  title?: string;
+  icon?: string | null;
+  body?: string;
+  props?: Record<string, PropValue>;
+  schema?: PropDef[];
+  view?: DbView;
+  favorite?: boolean;
+}
+
+export type Change =
+  | { op: 'create_page'; parent: string | null; kind?: PageKind; title?: string; icon?: string | null; body?: string; props?: Record<string, PropValue>; schema?: PropDef[] }
+  | { op: 'update_page'; id: string; patch: PagePatch }
+  | { op: 'move_page'; id: string; parent: string | null; order: number }
+  | { op: 'duplicate_page'; id: string }
+  | { op: 'trash_page'; id: string }
+  | { op: 'restore_page'; id: string }
+  | { op: 'purge_page'; id: string }
+  | { op: 'set_task'; page: string; line: number; done: boolean };
+
+export const api = {
+  lockState: () => invoke<{ unlocked: boolean; info: VaultInfo | null }>('lock_state'),
+  workspaces: () => invoke<Workspace[]>('workspaces_list'),
+  forgetWorkspace: (path: string) => invoke<void>('workspace_forget', { path }),
+  defaultVaultDir: (name: string) => invoke<string>('default_vault_dir', { name }),
+  create: (path: string, name: string, passphrase: string) => invoke<{ info: VaultInfo; recovery_key: string }>('vault_create', { path, name, passphrase }),
+  unlock: (path: string, secret: string, recovery: boolean) => invoke<VaultInfo>('vault_unlock', { path, secret, recovery }),
+  lock: () => invoke<void>('vault_lock'),
+  info: () => invoke<VaultInfo>('vault_info'),
+  changePassphrase: (current: string, next: string) => invoke<void>('vault_change_passphrase', { current, new: next }),
+  clone: (path: string, config: RemoteConfig, vaultId: string | null, passphrase: string) => invoke<VaultInfo>('vault_clone', { path, config, vaultId, passphrase }),
+  serverVaults: (url: string, token: string) => invoke<{ id: string; name: string }[]>('server_vaults', { url, token }),
+
+  tree: () => invoke<PageSummary[]>('tree'),
+  page: (id: string) => invoke<PageView>('page_get', { id }),
+  search: (q: string, limit = 30) => invoke<Hit[]>('search', { q, limit }),
+  recent: (limit = 12) => invoke<PageSummary[]>('recent', { limit }),
+  trash: () => invoke<PageSummary[]>('trash'),
+  tasks: () => invoke<Task[]>('tasks'),
+  apply: (change: Change) => invoke<{ id?: string; purged?: number } | null>('apply', { change }),
+  audit: (limit = 50) => invoke<AuditEntry[]>('audit_list', { limit }),
+
+  addAssetPaths: (page: string, paths: string[]) => invoke<AddedAsset[]>('assets_add_paths', { page, paths }),
+  addAssetBytes: async (page: string, file: File) =>
+    invoke<AddedAsset>('asset_add_bytes', new Uint8Array(await file.arrayBuffer()), {
+      headers: { 'x-name': encodeURIComponent(file.name || 'pasted'), 'x-mime': file.type, 'x-page': page },
+    }),
+  assets: (page: string | null) => invoke<AssetInfo[]>('assets_list', { page }),
+  saveAsset: (id: string, path: string) => invoke<void>('asset_save', { id, path }),
+
+  syncStatus: () => invoke<SyncStatus>('sync_status'),
+  syncConfigure: (config: RemoteConfig | null) => invoke<void>('sync_configure', { config }),
+  syncNow: () => invoke<SyncReport>('sync_now'),
+
+  settings: () => invoke<AppSettings>('settings_get'),
+  setSettings: (settings: AppSettings) => invoke<void>('settings_set', { settings }),
+  touch: () => invoke<void>('touch'),
+};
+
+/** URL of a decrypted attachment, served from memory by the `quire://` protocol. */
+export function assetUrl(id: string) {
+  return navigator.userAgent.includes('Windows') ? `http://quire.localhost/asset/${id}` : `quire://localhost/asset/${id}`;
+}

@@ -1,0 +1,337 @@
+// A database: rows are pages with properties. Table (inline editing), board (drag between
+// groups) and list layouts; columns can be added, renamed, retyped, moved and deleted.
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns3, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
+import { DropdownMenu } from 'radix-ui';
+import { useMemo, useState } from 'react';
+import { KIND_ICON, KIND_LABEL, PropEditor, PropValueView } from '@/components/props';
+import { Button, Empty, Input, Pill } from '@/components/ui';
+import type { DbView, Page, PropDef, PropKind, PropValue, SelectOption } from '@/lib/api';
+import { PageIcon } from '@/lib/icons';
+import { useApp } from '@/lib/store';
+import { cn } from '@/lib/utils';
+
+const KINDS: PropKind[] = ['text', 'number', 'select', 'multi_select', 'status', 'date', 'checkbox', 'person', 'url'];
+
+function compare(a: PropValue | undefined, b: PropValue | undefined): number {
+  const empty = (v: PropValue | undefined) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+  if (empty(a) && empty(b)) return 0;
+  if (empty(a)) return 1;
+  if (empty(b)) return -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b));
+}
+
+export function DatabaseView({ db, rows }: { db: Page; rows: Page[] }) {
+  const { change, go } = useApp();
+  const view: DbView = db.view ?? {};
+  const layout = view.layout ?? 'table';
+  const [filter, setFilter] = useState('');
+
+  const setView = (patch: Partial<DbView>) => void change({ op: 'update_page', id: db.id, patch: { view: { ...view, ...patch } } });
+  const setSchema = (schema: PropDef[]) => void change({ op: 'update_page', id: db.id, patch: { schema } });
+  const setOptions = (colId: string, options: SelectOption[]) => setSchema(db.schema.map((c) => (c.id === colId ? { ...c, options } : c)));
+  const setProp = (row: Page, key: string, value: PropValue) => void change({ op: 'update_page', id: row.id, patch: { props: { [key]: value } } });
+  const addRow = (props: Record<string, PropValue> = {}) => change({ op: 'create_page', parent: db.id, title: '', props });
+
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    let r = q ? rows.filter((p) => `${p.title} ${Object.values(p.props).flat().join(' ')}`.toLowerCase().includes(q)) : rows;
+    if (view.sort) {
+      const { prop, desc } = view.sort;
+      r = [...r].sort((a, b) => {
+        const c = prop === 'title' ? compare(a.title || null, b.title || null) : compare(a.props[prop], b.props[prop]);
+        return desc ? -c : c;
+      });
+    }
+    return r;
+  }, [rows, filter, view.sort]);
+
+  return (
+    <div className="min-w-0">
+      <div className="mb-2 flex h-8 items-center gap-1">
+        {(
+          [
+            ['table', Table2, 'Table'],
+            ['board', Kanban, 'Board'],
+            ['list', List, 'List'],
+          ] as const
+        ).map(([id, Icon, label]) => (
+          <Button key={id} variant={layout === id ? 'subtle' : 'ghost'} size="sm" aria-pressed={layout === id} onClick={() => setView({ layout: id })}>
+            <Icon /> {label}
+          </Button>
+        ))}
+        <div className="relative ml-auto">
+          <Search className="pointer-events-none absolute left-2 top-2 size-4 text-faint" />
+          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter rows…" className="h-7 w-48 pl-7" aria-label="Filter rows" />
+        </div>
+        <Button variant="primary" size="sm" onClick={() => void addRow().then((r) => r?.id && go({ name: 'page', id: r.id }))}>
+          <Plus /> New
+        </Button>
+      </div>
+      {layout === 'table' && <Table db={db} rows={shown} view={view} setView={setView} setSchema={setSchema} setOptions={setOptions} setProp={setProp} addRow={() => void addRow()} />}
+      {layout === 'board' && <Board db={db} rows={shown} view={view} setView={setView} setProp={setProp} addRow={addRow} />}
+      {layout === 'list' && (
+        <div className="divide-y divide-border rounded-lg border border-border">
+          {shown.length === 0 && (
+            <Empty icon={List} title="No rows">
+              Press New to add one.
+            </Empty>
+          )}
+          {shown.map((r) => (
+            <button key={r.id} onClick={() => go({ name: 'page', id: r.id })} className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
+              <PageIcon icon={r.icon} className="size-4" />
+              <span className={cn('min-w-0 flex-1 truncate', !r.title && 'text-faint')}>{r.title || 'Untitled'}</span>
+              {db.schema
+                .filter((c) => c.kind !== 'text')
+                .slice(0, 3)
+                .map((c) => (
+                  <span key={c.id} className="flex max-w-40 shrink-0 justify-end overflow-hidden text-[12.5px] text-muted-foreground">
+                    <PropValueView def={c} value={r.props[c.id]} />
+                  </span>
+                ))}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Table ------------------------------------------------------------------ */
+
+interface TableProps {
+  db: Page;
+  rows: Page[];
+  view: DbView;
+  setView(p: Partial<DbView>): void;
+  setSchema(s: PropDef[]): void;
+  setOptions(colId: string, o: SelectOption[]): void;
+  setProp(row: Page, key: string, v: PropValue): void;
+  addRow(): void;
+}
+
+function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
+  const { change, go } = useApp();
+  const cols = `minmax(240px,1.6fr) ${db.schema.map((c) => (c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
+  const addColumn = () => {
+    const id = `c${Date.now().toString(36)}`;
+    setSchema([...db.schema, { id, name: `Column ${db.schema.length + 1}`, kind: 'text', options: [] }]);
+  };
+  return (
+    <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="min-w-fit">
+        <div className="grid h-8 items-center border-b border-border bg-muted/60 text-[12px] text-muted-foreground" style={{ gridTemplateColumns: cols }}>
+          <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
+          {db.schema.map((c, i) => (
+            <ColumnHeader key={c.id} col={c} index={i} db={db} sort={view.sort?.prop === c.id ? view.sort : null} setView={setView} setSchema={setSchema} />
+          ))}
+          <button aria-label="Add a column" title="Add a column" onClick={addColumn} className="flex h-8 items-center justify-center border-l border-border hover:bg-hover">
+            <Plus className="size-3.5" />
+          </button>
+        </div>
+        {rows.map((r) => (
+          <div key={r.id} className="group grid min-h-8 items-center border-b border-border text-[13px] last:border-b-0 hover:bg-hover/50" style={{ gridTemplateColumns: cols }}>
+            <div className="flex h-8 min-w-0 items-center gap-1 pl-2 pr-1">
+              <PageIcon icon={r.icon} className="size-4" />
+              <TitleCell row={r} onCommit={(title) => void change({ op: 'update_page', id: r.id, patch: { title } })} />
+              <Button variant="subtle" size="sm" className="h-6 px-1.5 text-[12px] opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => go({ name: 'page', id: r.id })} aria-label={`Open ${r.title || 'Untitled'}`}>
+                <Maximize2 className="!size-3" /> Open
+              </Button>
+            </div>
+            {db.schema.map((c) => (
+              <div key={c.id} className="min-w-0 border-l border-border">
+                <PropEditor def={c} value={r.props[c.id]} onChange={(v) => setProp(r, c.id, v)} onOptions={(o) => setOptions(c.id, o)} className="rounded-none" />
+              </div>
+            ))}
+            <div className="flex h-8 items-center justify-center border-l border-border">
+              <Button variant="ghost" size="icon-sm" aria-label={`Delete ${r.title || 'Untitled'}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => void change({ op: 'trash_page', id: r.id }, 'Row moved to trash')}>
+                <Trash2 />
+              </Button>
+            </div>
+          </div>
+        ))}
+        <button onClick={addRow} className="flex h-8 w-full items-center gap-1.5 px-3 text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
+          <Plus className="size-3.5" /> New row
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TitleCell({ row, onCommit }: { row: Page; onCommit(t: string): void }) {
+  const [t, setT] = useState(row.title);
+  return (
+    <input
+      aria-label="Row name"
+      value={t}
+      placeholder="Untitled"
+      onChange={(e) => setT(e.target.value)}
+      onBlur={() => t !== row.title && onCommit(t)}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      className="h-7 min-w-0 flex-1 rounded bg-transparent px-1 font-medium outline-none placeholder:font-normal placeholder:text-faint focus:bg-card"
+    />
+  );
+}
+
+function HeaderCell({ label, icon: Icon, sort, onSort }: { label: string; icon: typeof Type; sort: { desc: boolean } | null; onSort(desc: boolean | null): void }) {
+  return (
+    <button onClick={() => onSort(sort === null ? false : sort.desc ? null : true)} className="flex h-8 min-w-0 items-center gap-1.5 px-3 text-left hover:bg-hover" title="Sort">
+      <Icon className="size-3.5 shrink-0" />
+      <span className="truncate">{label}</span>
+      {sort && (sort.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
+    </button>
+  );
+}
+
+function ColumnHeader({ col, index, db, sort, setView, setSchema }: { col: PropDef; index: number; db: Page; sort: { desc: boolean } | null; setView(p: Partial<DbView>): void; setSchema(s: PropDef[]): void }) {
+  const [name, setName] = useState(col.name);
+  const Icon = KIND_ICON[col.kind];
+  const item = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
+  const update = (patch: Partial<PropDef>) => setSchema(db.schema.map((c) => (c.id === col.id ? { ...c, ...patch } : c)));
+  const move = (d: -1 | 1) => {
+    const s = [...db.schema];
+    const j = index + d;
+    if (j < 0 || j >= s.length) return;
+    [s[index], s[j]] = [s[j]!, s[index]!];
+    setSchema(s);
+  };
+  return (
+    <DropdownMenu.Root onOpenChange={(o) => !o && name.trim() && name !== col.name && update({ name: name.trim() })}>
+      <DropdownMenu.Trigger className="flex h-8 min-w-0 items-center gap-1.5 border-l border-border px-3 text-left outline-none hover:bg-hover data-[state=open]:bg-hover">
+        <Icon className="size-3.5 shrink-0" />
+        <span className="truncate">{col.name}</span>
+        {sort && (sort.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={2} className="z-50 w-56 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg animate-in fade-in">
+          <input
+            aria-label="Column name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter' && name.trim()) update({ name: name.trim() });
+            }}
+            className="mb-1 h-8 w-full rounded-md border border-input bg-card px-2 outline-none focus:border-ring"
+          />
+          <DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger className={item}>
+              <Columns3 /> Type: {KIND_LABEL[col.kind]}
+            </DropdownMenu.SubTrigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.SubContent sideOffset={4} className="z-50 w-44 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg">
+                {KINDS.map((k) => {
+                  const KI = KIND_ICON[k];
+                  return (
+                    <DropdownMenu.Item key={k} className={item} onSelect={() => update({ kind: k })}>
+                      <KI /> {KIND_LABEL[k]}
+                    </DropdownMenu.Item>
+                  );
+                })}
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Sub>
+          <DropdownMenu.Item className={item} onSelect={() => setView({ sort: { prop: col.id, desc: false } })}>
+            <ArrowUp /> Sort ascending
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={item} onSelect={() => setView({ sort: { prop: col.id, desc: true } })}>
+            <ArrowDown /> Sort descending
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={item} disabled={index === 0} onSelect={() => move(-1)}>
+            <ArrowLeft /> Move left
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={item} disabled={index === db.schema.length - 1} onSelect={() => move(1)}>
+            <ArrowRight /> Move right
+          </DropdownMenu.Item>
+          <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => setSchema(db.schema.filter((c) => c.id !== col.id))}>
+            <Trash2 /> Delete column
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/* Board ------------------------------------------------------------------ */
+
+function Board({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: Page[]; view: DbView; setView(p: Partial<DbView>): void; setProp(r: Page, k: string, v: PropValue): void; addRow(p: Record<string, PropValue>): Promise<unknown> }) {
+  const { go } = useApp();
+  const groupable = db.schema.filter((c) => c.kind === 'status' || c.kind === 'select');
+  const group = groupable.find((c) => c.id === view.group_by) ?? groupable[0];
+  const [over, setOver] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  if (!group)
+    return (
+      <Empty icon={Kanban} title="Nothing to group by">
+        Add a Status or Select column in the table to see a board.
+      </Empty>
+    );
+  const lanes = [...group.options.map((o) => ({ key: o.name, option: o as SelectOption | null })), { key: '', option: null }];
+  const cardProps = db.schema.filter((c) => c.id !== group.id && c.kind !== 'text').slice(0, 3);
+  return (
+    <div>
+      {groupable.length > 1 && (
+        <div className="mb-2 flex items-center gap-1 text-[12px] text-muted-foreground">
+          Group by
+          {groupable.map((c) => (
+            <Button key={c.id} size="sm" variant={c.id === group.id ? 'subtle' : 'ghost'} className="h-6" onClick={() => setView({ group_by: c.id })}>
+              {c.name}
+            </Button>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-3 overflow-x-auto pb-2">
+        {lanes.map(({ key, option }) => {
+          const items = rows.filter((r) => (r.props[group.id] ?? '') === key || (!key && !group.options.some((o) => o.name === r.props[group.id])));
+          if (!key && !items.length) return null;
+          return (
+            <div
+              key={key || 'none'}
+              onDragOver={(e) => (e.preventDefault(), setOver(key))}
+              onDragLeave={() => setOver(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setOver(null);
+                const row = rows.find((r) => r.id === dragId);
+                if (row && (row.props[group.id] ?? '') !== key) setProp(row, group.id, key || null);
+                setDragId(null);
+              }}
+              className={cn('flex w-64 shrink-0 flex-col gap-1.5 rounded-lg p-1.5', over === key ? 'bg-signal-soft' : 'bg-muted/60')}
+            >
+              <div className="flex h-7 items-center gap-2 px-1">
+                {option ? <Pill tone={option.color}>{option.name}</Pill> : <span className="text-[12px] text-muted-foreground">No {group.name.toLowerCase()}</span>}
+                <span className="text-[11.5px] tabular-nums text-faint">{items.length}</span>
+              </div>
+              {items.map((r) => (
+                <button
+                  key={r.id}
+                  draggable
+                  onDragStart={(e) => (setDragId(r.id), (e.dataTransfer.effectAllowed = 'move'))}
+                  onDragEnd={() => setDragId(null)}
+                  onClick={() => go({ name: 'page', id: r.id })}
+                  className={cn('flex flex-col gap-1.5 rounded-md border border-border bg-card p-2 text-left text-[13px] shadow-xs hover:bg-hover', dragId === r.id && 'opacity-50')}
+                >
+                  <span className={cn('flex items-center gap-1.5 font-medium', !r.title && 'text-faint')}>
+                    {r.icon && <PageIcon icon={r.icon} className="size-3.5" />}
+                    <span className="line-clamp-2">{r.title || 'Untitled'}</span>
+                  </span>
+                  {cardProps.some((c) => r.props[c.id] != null && r.props[c.id] !== '') && (
+                    <span className="flex flex-wrap items-center gap-1 text-[12px] text-muted-foreground">
+                      {cardProps.map((c) => (
+                        <PropValueView key={c.id} def={c} value={r.props[c.id]} />
+                      ))}
+                    </span>
+                  )}
+                </button>
+              ))}
+              <button onClick={() => void addRow(key ? { [group.id]: key } : {})} className="flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12.5px] text-faint hover:bg-hover hover:text-muted-foreground">
+                <Plus className="size-3.5" /> New
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
