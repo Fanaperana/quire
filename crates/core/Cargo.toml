@@ -26,3 +26,11 @@ tempfile = "3.27.0"
 [features]
 # Cheap key derivation for other crates' tests. Never enable in the app.
 test-util = []
+
+[[example]]
+name = "scale"
+required-features = ["test-util"]
+
+[[example]]
+name = "edges"
+required-features = ["test-util"]
