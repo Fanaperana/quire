@@ -27,6 +27,7 @@ export function MonthCalendar({ items, onOpen, onMove, onAdd, compact, header }:
   });
   const [over, setOver] = useState<string | null>(null);
   const [drag, setDrag] = useState<CalItem | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const today = isoDay(new Date());
 
   const days = useMemo(() => {
@@ -112,7 +113,7 @@ export function MonthCalendar({ items, onOpen, onMove, onAdd, compact, header }:
                   </button>
                 )}
               </div>
-              {list.slice(0, max).map((it) => (
+              {(open.has(key) ? list : list.slice(0, max)).map((it) => (
                 <button
                   key={it.id}
                   draggable={!!onMove}
@@ -130,7 +131,11 @@ export function MonthCalendar({ items, onOpen, onMove, onAdd, compact, header }:
                   <span className="truncate">{it.title || 'Untitled'}</span>
                 </button>
               ))}
-              {list.length > max && <span className="px-1 text-[11px] text-faint">+{list.length - max} more</span>}
+              {list.length > max && (
+                <button onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(key)) n.delete(key); else n.add(key); return n; })} className="w-fit rounded px-1 text-left text-[11px] text-faint hover:bg-hover hover:text-foreground">
+                  {open.has(key) ? 'Show less' : `+${list.length - max} more`}
+                </button>
+              )}
             </div>
           );
         })}

@@ -169,8 +169,7 @@ function PageBody({ view }: { view: PageView }) {
     if (a.kind === 'inline-database') {
       const r = await change({ op: 'create_page', parent: page.id, kind: 'database', title: 'Table' });
       if (r?.id) {
-        editor.current?.insert(`{% database id="${r.id}" /%}\n`, a.at);
-        editor.current?.blur();
+        editor.current?.insertBlock(`{% database id="${r.id}" /%}`, a.at);
         await flush();
       }
       return;

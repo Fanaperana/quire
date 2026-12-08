@@ -378,6 +378,9 @@
 }
 .pg-db {
   display: block;
+  width: 100%;
+  /* The table scrolls inside the block; it must not widen the page. */
+  contain: inline-size;
   margin: 8px 0;
   cursor: default;
   font-size: 13px;

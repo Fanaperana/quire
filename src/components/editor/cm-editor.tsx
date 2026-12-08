@@ -536,6 +536,8 @@ export interface EditorHandle {
   blur(): void;
   /** Insert at `at` (or the cursor). */
   insert(text: string, at?: number): void;
+  /** Put a block (a Markdoc tag) on its own line at `at`, then leave the editor. */
+  insertBlock(text: string, at?: number): void;
   setValue(text: string): void;
 }
 
@@ -567,6 +569,18 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       const pos = Math.min(at ?? v.state.selection.main.from, v.state.doc.length);
       v.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length }, scrollIntoView: true });
       v.focus();
+    },
+    insertBlock: (text, at) => {
+      const v = view.current;
+      if (!v) return;
+      const line = v.state.doc.lineAt(Math.min(at ?? v.state.selection.main.from, v.state.doc.length));
+      // An empty line, or one left with only a list or checklist marker, is replaced; otherwise
+      // the block goes on a new line below.
+      const empty = /^\s*(?:[-*+]\s(?:\[[ xX]\]\s?)?|\d+\.\s)?\s*$/.test(line.text);
+      const from = empty ? line.from : line.to;
+      const insert = `${empty ? '' : '\n'}${text}\n`;
+      v.dispatch({ changes: { from, to: empty ? Math.max(line.to, from) : from, insert }, selection: { anchor: Math.min(from + insert.length, v.state.doc.length + insert.length) } });
+      v.contentDOM.blur();
     },
     setValue: (text) => {
       const v = view.current;

@@ -140,7 +140,7 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
     setSchema([...db.schema, { id, name: `Column ${db.schema.length + 1}`, kind: 'text', options: [] }]);
   };
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <div className="overflow-x-auto overflow-y-hidden rounded-lg border border-border">
       <div className="min-w-fit">
         <div className="grid h-8 items-center border-b border-border bg-muted/60 text-[12px] text-muted-foreground" style={{ gridTemplateColumns: cols }}>
           <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
