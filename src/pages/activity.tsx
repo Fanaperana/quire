@@ -8,7 +8,7 @@ import { Button, Empty, SectionLabel } from '@/components/ui';
 import { api, type AuditEntry, type PageSummary } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
-import { cn, day } from '@/lib/utils';
+import { cn, day, relative } from '@/lib/utils';
 
 export const OPS: Record<string, string> = {
   'page.create': 'Created',
@@ -80,7 +80,16 @@ export function usePageNames(entries: AuditEntry[] | null) {
   const key = useMemo(() => [...new Set((entries ?? []).filter((e) => e.target && !e.op.startsWith('token.')).map((e) => e.target!))].sort().join(','), [entries]);
   useEffect(() => {
     if (!key) return;
-    void api.pagesBrief(key.split(',')).then((l) => setNames(new Map(l.map((p) => [p.id, p]))), () => {});
+    let live = true;
+    const load = (retry: boolean) =>
+      api.pagesBrief(key.split(',')).then(
+        (l) => live && setNames(new Map(l.map((p) => [p.id, p]))),
+        () => live && retry && window.setTimeout(() => void load(false), 600),
+      );
+    void load(true);
+    return () => {
+      live = false;
+    };
   }, [key, version]);
   return names;
 }
@@ -115,7 +124,7 @@ export function ActivityLine({ run, compact, names }: { run: Run; compact?: bool
         {e.by && <span className="ml-1.5 text-[12px] text-purple">by {e.by.replace(/^agent:/, '')}</span>}
       </span>
       <span className="shrink-0 text-[12px] tabular-nums text-faint" title={day(e.at)}>
-        {compact ? day(e.at) : run.count > 1 ? `${time(run.since)}–${time(e.at)}` : time(e.at)}
+        {compact ? relative(e.at) : run.count > 1 ? `${time(run.since)}–${time(e.at)}` : time(e.at)}
       </span>
     </div>
   );
