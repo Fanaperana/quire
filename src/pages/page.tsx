@@ -179,7 +179,12 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
     }
   };
 
-  const onAction = async (a: SlashAction) => {
+  const onAction = (a: SlashAction) =>
+    runAction(a).catch((e: unknown) => {
+      toast(message(e), 'error');
+    });
+
+  const runAction = async (a: SlashAction) => {
     if (a.kind === 'attach') return void attach(a.at);
     if (a.kind === 'inline-database') {
       const title = { table: 'Table', board: 'Board', list: 'List', calendar: 'Calendar' }[a.layout];

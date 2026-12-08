@@ -554,7 +554,7 @@ function slashSource(getCtx: () => Ctx) {
   return (cx: CompletionContext): CompletionResult | null => {
     const line = cx.state.doc.lineAt(cx.pos);
     const before = line.text.slice(0, cx.pos - line.from);
-    const m = /(?:^|\s)\/([\w ]{0,20})$/.exec(before);
+    const m = /(?:^|\s)\/([\w :-]{0,24})$/.exec(before);
     if (!m || /\[\[/.test(before.slice(-30))) return null;
     const from = cx.pos - m[1]!.length;
     return {
@@ -567,6 +567,9 @@ function slashSource(getCtx: () => Ctx) {
           glyph: s.glyph,
           apply: (view, _c, afterSlash, to) => {
             const f = afterSlash - 1;
+            // A pick can arrive twice (mousedown, then click): act only while the "/word" is
+            // still there, so the second one does nothing.
+            if (f < 0 || to > view.state.doc.length || view.state.doc.sliceString(f, f + 1) !== '/') return;
             if (s.then === 'attach' || s.then === 'new-page' || s.then === 'sub-database' || s.then === 'inline-database') {
               view.dispatch({ changes: { from: f, to, insert: '' } });
               const at = f;
@@ -736,7 +739,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
           const pos = u.state.selection.main.head;
           const l = u.state.doc.lineAt(pos);
           const before = l.text.slice(0, pos - l.from);
-          if (/\[\[[^[\]\n|]*$/.test(before) || /(?:^|\s)\/[\w ]{0,20}$/.test(before)) setTimeout(() => startCompletion(u.view), 0);
+          if (/\[\[[^[\]\n|]*$/.test(before) || /(?:^|\s)\/[\w :-]{0,24}$/.test(before)) setTimeout(() => startCompletion(u.view), 0);
         }
       }),
       EditorView.contentAttributes.of({ 'aria-label': 'Page text', spellcheck: 'true' }),
