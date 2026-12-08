@@ -59,7 +59,7 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
       const r = await api.apply({ op: 'create_page', parent: pageId, kind: 'database', title: g.header[0]?.trim() || 'Table', schema });
       const id = r?.id;
       if (!id) return;
-      for (const row of g.rows) {
+      for (const row of g.rows.filter((r) => r.some((c) => c.trim()))) {
         const props = Object.fromEntries(schema.map((s, i) => [s.id, row[i + 1]?.trim() || null]));
         await api.apply({ op: 'create_page', parent: id, title: row[0] ?? '', props });
       }

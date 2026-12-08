@@ -19,6 +19,7 @@ const PRIO_TONE = { high: 'red', medium: 'amber', low: 'gray' } as const;
 
 /** Task text without its `@date`, `!priority` and `#tags`. */
 export function taskLabel(text: string) {
+  if (!text.trim()) return '';
   return plainText(text.replace(/(^|\s)(@\d{4}-\d{2}-\d{2}|![a-z123]+|#[\p{L}\p{N}_/-]+)/gu, ' ')).replace(/\s+/g, ' ').trim() || text;
 }
 
@@ -64,7 +65,7 @@ export function TaskRow({ t, showPage = true }: { t: Task; showPage?: boolean })
         {t.done && <span className="text-[10px] leading-none">✓</span>}
       </button>
       <button onClick={() => openPeek(t.page)} className={cn('min-w-0 flex-1 truncate text-left', t.done && 'text-faint line-through')} title={t.text}>
-        {taskLabel(t.text)}
+        {taskLabel(t.text) || 'Untitled'}
       </button>
       {t.tags.slice(0, 2).map((x) => (
         <TagPill key={x} tag={x} />
