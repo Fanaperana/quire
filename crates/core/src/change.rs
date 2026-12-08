@@ -512,12 +512,12 @@ mod tests {
         let other = create(&v, None, "Not a row");
         let rows = |ids: &[&str]| ids.iter().map(|id| (id.to_string(), BTreeMap::from([("status".to_string(), json!("Done"))]))).collect::<BTreeMap<_, _>>();
         assert!(apply(&v, Change::UpdateRows { database: db.clone(), rows: rows(&[&r1, &other]) }).is_err());
-        assert!(v.state().unwrap().pages[&r1].props.get("status").is_none(), "nothing changed");
+        assert!(!v.state().unwrap().pages[&r1].props.contains_key("status"), "nothing changed");
         assert_eq!(apply(&v, Change::UpdateRows { database: db.clone(), rows: rows(&[&r1]) }).unwrap()["rows"], 1);
         assert_eq!(v.state().unwrap().pages[&r1].props["status"], "Done");
         let clear = BTreeMap::from([(r1.clone(), BTreeMap::from([("status".to_string(), Value::Null)]))]);
         apply(&v, Change::UpdateRows { database: db, rows: clear }).unwrap();
-        assert!(v.state().unwrap().pages[&r1].props.get("status").is_none());
+        assert!(!v.state().unwrap().pages[&r1].props.contains_key("status"));
     }
 
     #[test]
