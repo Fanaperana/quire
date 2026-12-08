@@ -38,8 +38,14 @@ Notion's structure without giving the text to a cloud.
   delete; a board grouped by status or select with drag between lanes; a list; and a month
   calendar where rows can be dragged to another day. Delete or duplicate a row from its `⋯`
   button or by right-clicking it; tick several rows to delete them at once (they go to the Trash). Filter rules (is, contains, before, after,
-  empty, …) apply to every layout. Each row is a page with its own properties and text, and rows
+  empty, …) apply to every layout. Columns: rename, change type (existing values are converted;
+  a text column turned into a select gets its values as options), edit a select or status
+  column's options (rename updates every row, recolour, remove, add), insert left or right,
+  duplicate with values, move, hide, delete, and drag the header edge to resize. Each row is a page with its own properties and text, and rows
   with a date also show in Tasks and the Calendar.
+- **Simple tables.** A Markdown table (`/` → Table) shows as an editable grid: type in cells,
+  Enter and arrows move, insert or delete rows and columns, or **Turn into database** for typed
+  columns. It stays plain Markdown in the page.
 - **Inline databases.** Type `/` and pick **Database** to put a live table inside any page, like
   Notion; it is a Markdoc `{% database id="…" /%}` block. **Database page** makes a full-page one.
 - **Calendar.** Every dated checklist task and database row on a month grid. Drag to reschedule
@@ -60,7 +66,11 @@ Notion's structure without giving the text to a cloud.
   log and show in the activity list with the token's name, and the open window refreshes.
 - **Security.** Passphrase plus a recovery key shown once, auto-lock after idle time, change the
   passphrase, and an encrypted activity log.
-- **Activity.** Its own page (Settings shows the last three): what happened on this device,
+- **Settings** in tabs: Vault, Security, Appearance, Agents and Activity.
+- **Appearance.** Light, dark or system theme; eight accent colours; warm, cool, neutral or
+  true-black surfaces; UI scale from 80% to 150% (Ctrl/⌘ + / − / 0 anywhere); editor text size;
+  page width; reduce motion. Kept per device, not in the vault.
+- **Activity.** In Settings → Activity: what happened on this device,
   grouped by day, with repeated saves of one page folded into a single line with a count, the
   page names (click to peek), which agent made a change, and filters for pages, tasks, files,
   agents and security. It never records page text.
