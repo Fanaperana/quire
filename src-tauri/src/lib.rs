@@ -387,6 +387,19 @@ fn assets_list(st: State<AppState>, page: Option<String>) -> Res<Vec<AssetInfo>>
     Ok(out)
 }
 
+/// An attachment's decrypted bytes for the window (the PDF viewer reads them this way; a
+/// `fetch` of quire:// would be cross-origin). Memory only, as raw bytes over IPC.
+#[tauri::command]
+async fn asset_bytes(st: State<'_, AppState>, id: String) -> Res<tauri::ipc::Response> {
+    let v = st.vault()?;
+    let bytes = blocking(move || {
+        let blob = v.state()?.assets.get(&id).filter(|a| !a.purged).map(|a| a.blob.clone()).ok_or_else(|| quire_core::Error::NotFound("attachment".into()))?;
+        Ok(v.blobs.get(&blob)?.to_vec())
+    })
+    .await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Save a decrypted copy where the user chose in the save dialog.
 #[tauri::command]
 async fn asset_save(st: State<'_, AppState>, id: String, path: String) -> Res<()> {
@@ -714,6 +727,7 @@ pub fn run() {
             asset_add_bytes,
             assets_list,
             asset_save,
+            asset_bytes,
             sync_status,
             sync_configure,
             sync_now,

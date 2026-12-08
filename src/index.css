@@ -237,3 +237,24 @@ html[data-motion='reduce'] *::after {
 .db-fz-edge-y {
   box-shadow: 0 6px 8px -6px rgb(0 0 0 / 0.22);
 }
+
+/* Printing a PDF: only the prepared page images print (see components/pdf/pdf-print.ts). */
+#pdf-print {
+  display: none;
+}
+@media print {
+  body.printing-pdf > *:not(#pdf-print) {
+    display: none !important;
+  }
+  body.printing-pdf #pdf-print {
+    display: block;
+  }
+  #pdf-print img {
+    display: block;
+    width: 100%;
+    break-after: page;
+  }
+  @page {
+    margin: 0;
+  }
+}

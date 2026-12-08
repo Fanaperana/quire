@@ -1,11 +1,15 @@
-// Show an attachment: images and PDFs inline (decrypted in memory), anything else as a card
-// with "Save a copy…".
+// Show an attachment: images inline and PDFs in the pdf.js viewer (decrypted in memory),
+// anything else as a card with "Save a copy…".
 import { save } from '@tauri-apps/plugin-dialog';
 import { Download, File } from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import { Button, Dialog } from '@/components/ui';
 import { api, assetUrl, type AssetInfo } from '@/lib/api';
 import { useToast } from '@/lib/toast';
 import { message } from '@/lib/utils';
+
+// pdf.js is about 1 MB: it loads the first time a PDF opens.
+const PdfViewer = lazy(() => import('@/components/pdf/pdf-viewer').then((m) => ({ default: m.PdfViewer })));
 
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`;
@@ -30,15 +34,18 @@ export function useSaveAsset() {
 export function AssetViewer({ asset, onClose }: { asset: AssetInfo | null; onClose(): void }) {
   const saveAsset = useSaveAsset();
   if (!asset) return null;
+  if (asset.mime === 'application/pdf')
+    return (
+      <Suspense fallback={null}>
+        <PdfViewer asset={asset} onClose={onClose} />
+      </Suspense>
+    );
   const image = asset.mime.startsWith('image/');
-  const pdf = asset.mime === 'application/pdf';
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={asset.name} description={`${formatBytes(asset.size)} · ${asset.mime}`} width={pdf ? 900 : 720}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={asset.name} description={`${formatBytes(asset.size)} · ${asset.mime}`} width={720}>
       <div className="flex min-h-40 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
         {image ? (
           <img src={assetUrl(asset.id)} alt={asset.name} className="max-h-[60vh] max-w-full object-contain" />
-        ) : pdf ? (
-          <iframe title={asset.name} src={assetUrl(asset.id)} className="h-[65vh] w-full border-0 bg-white" />
         ) : (
           <div className="flex flex-col items-center gap-2 py-10 text-[13px] text-muted-foreground">
             <File className="size-8 text-faint" strokeWidth={1.5} />

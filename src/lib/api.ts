@@ -305,6 +305,8 @@ export const api = {
     }),
   assets: (page: string | null) => invoke<AssetInfo[]>('assets_list', { page }),
   saveAsset: (id: string, path: string) => invoke<void>('asset_save', { id, path }),
+  /** Decrypted bytes of an attachment, in memory. */
+  assetBytes: (id: string) => invoke<ArrayBuffer>('asset_bytes', { id }),
 
   syncStatus: () => invoke<SyncStatus>('sync_status'),
   syncConfigure: (config: RemoteConfig | null) => invoke<void>('sync_configure', { config }),
