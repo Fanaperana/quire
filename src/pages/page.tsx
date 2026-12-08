@@ -1,7 +1,7 @@
 // One page: breadcrumbs, icon and title, properties (for a database row), the editor, then
 // sub-pages, attachments and backlinks. A database page shows the database view instead.
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { ArrowUpRight, ChevronRight, Copy, FileText, ImagePlus, Link2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, FileText, ImagePlus, Link2, Maximize2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AssetViewer, formatBytes } from '@/components/asset-viewer';
@@ -9,6 +9,7 @@ import { Editor, type EditorHandle, type SlashAction } from '@/components/editor
 import type { LinkKind } from '@/components/editor/links';
 import { IconPicker } from '@/components/icon-picker';
 import { InlineDatabases } from '@/components/inline-database';
+import { FloatingPreview, PageHover } from '@/components/page-preview';
 import { PropEditor, PropRow } from '@/components/props';
 import { Button, Empty, SectionLabel, Tip } from '@/components/ui';
 import { api, type AssetInfo, type Page, type PageSummary, type PageView, type PropValue, type SelectOption } from '@/lib/api';
@@ -20,8 +21,10 @@ import { DatabaseView } from './database';
 
 const SAVE_DELAY = 600;
 
-export function PageScreen({ id }: { id: string }) {
-  const { version, go } = useApp();
+export type PageMode = 'full' | 'peek';
+
+export function PageScreen({ id, mode = 'full' }: { id: string; mode?: PageMode }) {
+  const { version, go, closePeek } = useApp();
   const [view, setView] = useState<PageView | null>(null);
   const [missing, setMissing] = useState(false);
 
@@ -40,13 +43,13 @@ export function PageScreen({ id }: { id: string }) {
     return (
       <Empty icon={FileText} title="This page is gone">
         It was deleted or moved to the trash.{' '}
-        <button className="text-signal underline" onClick={() => go({ name: 'home' })}>
-          Go home
+        <button className="text-signal underline" onClick={() => (mode === 'peek' ? closePeek() : go({ name: 'home' }))}>
+          {mode === 'peek' ? 'Close' : 'Go home'}
         </button>
       </Empty>
     );
   if (!view || view.page.id !== id) return <div className="p-6 text-[13px] text-faint">Loading…</div>;
-  return <PageBody key={id} view={view} />;
+  return <PageBody key={id} view={view} mode={mode} />;
 }
 
 function Breadcrumbs({ path }: { path: PageSummary[] }) {
@@ -69,9 +72,20 @@ function Breadcrumbs({ path }: { path: PageSummary[] }) {
   );
 }
 
-function PageBody({ view }: { view: PageView }) {
+function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
   const { page } = view;
-  const { change, go, tree, newPage, refresh } = useApp();
+  const { change, go, tree, newPage, refresh, openPeek, closePeek } = useApp();
+  const peek = mode === 'peek';
+  const root = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<{ id: string; rect: DOMRect } | null>(null);
+  const hideTimer = useRef<number | null>(null);
+  /** Open a page linked from this one: in the side peek, or full page with Ctrl/⌘. */
+  const openPage = (id: string, full = false) => {
+    setHover(null);
+    if (full) go({ name: 'page', id });
+    else openPeek(id);
+  };
+  const clickPage = (id: string) => (e: { ctrlKey: boolean; metaKey: boolean }) => openPage(id, e.ctrlKey || e.metaKey);
   const toast = useToast();
   const editor = useRef<EditorHandle>(null);
   const [title, setTitle] = useState(page.title);
@@ -184,8 +198,18 @@ function PageBody({ view }: { view: PageView }) {
     }
   };
 
-  const openLink = async (kind: LinkKind, target: string) => {
-    if (kind === 'page') return go({ name: 'page', id: target });
+  const onHoverLink = (kind: LinkKind, target: string, rect: DOMRect | null) => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    const id = kind === 'page' ? target : kind === 'title' ? titles.get(target.toLowerCase())?.id : undefined;
+    if (rect && id) {
+      hideTimer.current = window.setTimeout(() => setHover({ id, rect }), 350);
+    } else {
+      hideTimer.current = window.setTimeout(() => setHover(null), 200);
+    }
+  };
+
+  const openLink = async (kind: LinkKind, target: string, full = false) => {
+    if (kind === 'page') return openPage(target, full);
     if (kind === 'file') {
       const a = assets.find((x) => x.id === target) ?? (await api.assets(null)).find((x) => x.id === target);
       if (a) setViewing(a);
@@ -193,7 +217,7 @@ function PageBody({ view }: { view: PageView }) {
       return;
     }
     const found = titles.get(target.toLowerCase());
-    if (found) return go({ name: 'page', id: found.id });
+    if (found) return openPage(found.id, full);
     await flush();
     await newPage(page.parent, 'page', target);
   };
@@ -203,11 +227,26 @@ function PageBody({ view }: { view: PageView }) {
     void change({ op: 'update_page', id: db.id, patch: { schema: db.schema.map((c) => (c.id === colId ? { ...c, options } : c)) } });
 
   const isDb = page.kind === 'database';
+  // Databases shown inline in the text are not listed again as sub-pages.
+  const subPages = view.children.filter((c) => !page.body.includes(`id="${c.id}"`));
 
   return (
-    <div className="flex h-full min-w-0 flex-col">
+    <div ref={root} className="flex h-full min-w-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
-        <Breadcrumbs path={view.path} />
+        {peek && (
+          <>
+            <Tip label="Close (Esc)">
+              <Button variant="ghost" size="icon" aria-label="Close the peek" onClick={closePeek}>
+                <ChevronsRight />
+              </Button>
+            </Tip>
+            <Button size="sm" onClick={() => go({ name: 'page', id: page.id })}>
+              <Maximize2 /> Open as full page
+            </Button>
+            <span className="mx-1 h-4 w-px shrink-0 bg-border" />
+          </>
+        )}
+        <Breadcrumbs path={peek ? view.path.slice(-1) : view.path} />
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <span className="w-16 text-right text-[11.5px] text-faint" aria-live="polite">
             {status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Edited' : `${relative(page.updated_at)}`}
@@ -217,11 +256,11 @@ function PageBody({ view }: { view: PageView }) {
               <Star className={cn(page.favorite && 'fill-amber text-amber')} />
             </Button>
           </Tip>
-          <PageMenu page={page} onAttach={() => void attach()} />
+          <PageMenu page={page} peek={peek} onAttach={() => void attach()} />
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn('mx-auto px-12 pb-10 pt-10', isDb ? 'max-w-none' : 'max-w-[820px]')}>
+        <div className={cn('mx-auto pb-10', peek ? 'max-w-none px-10 pt-6' : 'px-12 pt-10', !peek && (isDb ? 'max-w-none' : 'max-w-[820px]'))}>
           <div className="group mb-1 flex h-7 items-center gap-1">
             <IconPicker value={page.icon} onChange={(icon) => void change({ op: 'update_page', id: page.id, patch: { icon } })}>
               <button className={cn('flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12.5px] text-faint hover:bg-hover hover:text-muted-foreground', page.icon ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')}>
@@ -269,7 +308,8 @@ function PageBody({ view }: { view: PageView }) {
               value={page.body}
               titles={titles}
               onChange={(body) => queue({ body })}
-              onOpenLink={(k, i) => void openLink(k, i)}
+              onOpenLink={(k, i, full) => void openLink(k, i, full)}
+              onHoverLink={onHoverLink}
               onAction={(a) => void onAction(a)}
               onFiles={addFiles}
               placeholder="Write, press / for blocks, [[ to link a page…"
@@ -277,15 +317,17 @@ function PageBody({ view }: { view: PageView }) {
           )}
           {!isDb && (
             <div className="mt-6 space-y-5">
-              {view.children.length > 0 && (
+              {subPages.length > 0 && (
                 <section>
                   <SectionLabel>Sub-pages</SectionLabel>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-1.5">
-                    {view.children.map((c) => (
-                      <button key={c.id} onClick={() => go({ name: 'page', id: c.id })} className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-[13px] hover:bg-hover">
-                        <PageIcon icon={c.icon} kind={c.kind} className="size-4" />
-                        <span className="truncate">{c.title || 'Untitled'}</span>
-                      </button>
+                    {subPages.map((c) => (
+                      <PageHover key={c.id} id={c.id}>
+                        <button onClick={clickPage(c.id)} className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-[13px] hover:bg-hover">
+                          <PageIcon icon={c.icon} kind={c.kind} className="size-4" />
+                          <span className="truncate">{c.title || 'Untitled'}</span>
+                        </button>
+                      </PageHover>
                     ))}
                     <button onClick={() => void flush().then(() => newPage(page.id))} className="flex h-9 items-center gap-2 rounded-md px-2.5 text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
                       <Plus className="size-4" /> Add a page
@@ -312,11 +354,13 @@ function PageBody({ view }: { view: PageView }) {
                   <SectionLabel right={<span className="tabular-nums">{view.backlinks.length}</span>}>Linked from</SectionLabel>
                   <div className="space-y-px">
                     {view.backlinks.map((b) => (
-                      <button key={b.id} onClick={() => go({ name: 'page', id: b.id })} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
-                        <Link2 className="size-4 text-faint" />
-                        <PageIcon icon={b.icon} kind={b.kind} className="size-4" />
-                        <span className="truncate">{b.title || 'Untitled'}</span>
-                      </button>
+                      <PageHover key={b.id} id={b.id}>
+                        <button onClick={clickPage(b.id)} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
+                          <Link2 className="size-4 text-faint" />
+                          <PageIcon icon={b.icon} kind={b.kind} className="size-4" />
+                          <span className="truncate">{b.title || 'Untitled'}</span>
+                        </button>
+                      </PageHover>
                     ))}
                   </div>
                 </section>
@@ -326,13 +370,21 @@ function PageBody({ view }: { view: PageView }) {
         </div>
       </div>
       <AssetViewer asset={viewing} onClose={() => setViewing(null)} />
-      <InlineDatabases />
+      <InlineDatabases root={root} />
+      {hover && (
+        <FloatingPreview
+          id={hover.id}
+          rect={hover.rect}
+          onEnter={() => hideTimer.current && window.clearTimeout(hideTimer.current)}
+          onLeave={() => setHover(null)}
+        />
+      )}
     </div>
   );
 }
 
-function PageMenu({ page, onAttach }: { page: Page; onAttach(): void }) {
-  const { change, go } = useApp();
+function PageMenu({ page, peek, onAttach }: { page: Page; peek: boolean; onAttach(): void }) {
+  const { change, go, openPeek, closePeek } = useApp();
   const item = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
   return (
     <DropdownMenu.Root>
@@ -352,14 +404,14 @@ function PageMenu({ page, onAttach }: { page: Page; onAttach(): void }) {
             className={item}
             onSelect={() =>
               void change({ op: 'duplicate_page', id: page.id }, 'Duplicated').then((r) => {
-                if (r?.id) go({ name: 'page', id: r.id });
+                if (r?.id) (peek ? openPeek(r.id) : go({ name: 'page', id: r.id }));
               })
             }
           >
             <Copy /> Duplicate
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => void change({ op: 'trash_page', id: page.id }, 'Moved to trash').then(() => go(page.parent ? { name: 'page', id: page.parent } : { name: 'home' }))}>
+          <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => void change({ op: 'trash_page', id: page.id }, 'Moved to trash').then(() => (peek ? closePeek() : go(page.parent ? { name: 'page', id: page.parent } : { name: 'home' })))}>
             <Trash2 /> Move to trash
           </DropdownMenu.Item>
           <div className="mt-1 border-t border-border px-2 pb-1 pt-1.5 text-[11.5px] leading-snug text-faint">

@@ -3,6 +3,7 @@ import { CalendarDays, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, P
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
+import { PeekDrawer } from '@/components/peek-drawer';
 import { CommandPalette, NavItem, Sidebar, WorkspaceHeader, paletteGroupClass, paletteItemClass, type PaletteCommand } from '@/components/shell';
 import { Tip } from '@/components/ui';
 import { api, type Hit, type VaultInfo } from '@/lib/api';
@@ -168,6 +169,7 @@ function Shell() {
       <main className="min-w-0 flex-1 bg-background">
         <Main />
       </main>
+      <PeekDrawer />
       <CommandPalette open={palette} setOpen={setPalette} commands={commands} results={(q) => <SearchResults q={q} close={() => setPalette(false)} />} />
     </div>
   );

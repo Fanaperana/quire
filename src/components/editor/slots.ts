@@ -13,7 +13,9 @@ const emit = () => listeners.forEach((l) => l());
 
 export function addSlot(s: Slot) {
   slots = [...slots.filter((x) => x.el !== s.el), s];
-  emit();
+  // CodeMirror attaches the element right after toDOM; announce it once it is in the page, so
+  // each editor's host can tell its own blocks apart.
+  requestAnimationFrame(emit);
 }
 
 export function removeSlot(el: HTMLElement) {

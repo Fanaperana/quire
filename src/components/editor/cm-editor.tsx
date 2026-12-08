@@ -546,7 +546,10 @@ export interface EditorProps {
   value: string;
   titles: Map<string, PageSummary>;
   onChange(text: string): void;
-  onOpenLink(kind: LinkKind, id: string): void;
+  /** `full`: Ctrl/⌘ was held (open as a full page instead of the side peek). */
+  onOpenLink(kind: LinkKind, id: string, full: boolean): void;
+  /** The pointer rests on a link chip (`rect` is its box) or left it (`null`). */
+  onHoverLink?(kind: LinkKind, id: string, rect: DOMRect | null): void;
   onAction(action: SlashAction): void;
   /** Files pasted or dropped: add them to the vault and return the text to insert. */
   onFiles(files: File[]): Promise<string>;
@@ -624,8 +627,19 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
           const chip = (e.target as HTMLElement).closest<HTMLElement>('.pg-chip');
           if (!chip?.dataset.id) return false;
           e.preventDefault();
-          latest.current.onOpenLink(chip.dataset.link as LinkKind, chip.dataset.id);
+          latest.current.onHoverLink?.(chip.dataset.link as LinkKind, chip.dataset.id, null);
+          latest.current.onOpenLink(chip.dataset.link as LinkKind, chip.dataset.id, e.ctrlKey || e.metaKey);
           return true;
+        },
+        mouseover(e) {
+          const chip = (e.target as HTMLElement).closest<HTMLElement>('.pg-chip');
+          if (chip?.dataset.id) latest.current.onHoverLink?.(chip.dataset.link as LinkKind, chip.dataset.id, chip.getBoundingClientRect());
+          return false;
+        },
+        mouseout(e) {
+          const chip = (e.target as HTMLElement).closest<HTMLElement>('.pg-chip');
+          if (chip?.dataset.id && !chip.contains(e.relatedTarget as Node | null)) latest.current.onHoverLink?.(chip.dataset.link as LinkKind, chip.dataset.id, null);
+          return false;
         },
         paste(e, v) {
           const data = e.clipboardData;

@@ -1,6 +1,6 @@
 // A database drawn inside a page (the `{% database id="…" /%}` block), into the editor's slots.
 import { Database } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useSlots } from '@/components/editor/slots';
 import { api, type PageView } from '@/lib/api';
@@ -32,9 +32,10 @@ function InlineDatabase({ id }: { id: string }) {
   return <DatabaseView db={view.page} rows={view.rows} inline />;
 }
 
-/** Portals one live database into every inline-database block of the open editor. */
-export function InlineDatabases() {
-  const slots = useSlots();
+/** Portals one live database into every inline-database block inside `root` (the page and the
+ * peek each have an editor, and each draws only its own blocks). */
+export function InlineDatabases({ root }: { root: RefObject<HTMLElement | null> }) {
+  const slots = useSlots().filter((s) => root.current?.contains(s.el));
   return (
     <>
       {slots.map((s) =>

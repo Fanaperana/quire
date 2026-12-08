@@ -16,7 +16,7 @@ const key = (t: Task) => `${t.page}:${t.line ?? 'row'}`;
 const PRIO: Record<string, string> = { high: 'bg-red-soft text-red', medium: 'bg-amber-soft text-amber', low: 'bg-gray-soft text-muted-foreground' };
 
 export function CalendarScreen() {
-  const { change, go, tree, refresh } = useApp();
+  const { change, go, tree, refresh, openPeek } = useApp();
   const toast = useToast();
   const tasks = useTasks();
   const [showDone, setShowDone] = useState(false);
@@ -82,7 +82,7 @@ export function CalendarScreen() {
             items={items}
             onOpen={(it) => {
               const t = byKey.get(it.id);
-              if (t) go({ name: 'page', id: t.page });
+              if (t) openPeek(t.page);
             }}
             onMove={move}
             onAdd={(d) => void add(d)}

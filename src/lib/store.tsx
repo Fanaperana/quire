@@ -15,6 +15,10 @@ interface AppCtx {
   route: Route;
   go(r: Route): void;
   back(): void;
+  /** The page shown in the side peek (Notion-style drawer), if any. */
+  peek: string | null;
+  openPeek(id: string): void;
+  closePeek(): void;
   canBack: boolean;
   version: number;
   refresh(): void;
@@ -38,6 +42,15 @@ export function AppProvider({ info: initial, onLocked, children }: { info: Vault
   const [info, setInfo] = useState(initial);
   const [tree, setTree] = useState<PageSummary[]>([]);
   const [route, setRoute] = useState<Route>({ name: 'home' });
+  const [peek, setPeek] = useState<string | null>(null);
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  // The page already open full-page is not peeked too (two editors on one page).
+  const openPeek = useCallback((id: string) => {
+    const r = routeRef.current;
+    setPeek(r.name === 'page' && r.id === id ? null : id);
+  }, []);
+  const closePeek = useCallback(() => setPeek(null), []);
   const history = useRef<Route[]>([]);
   const [canBack, setCanBack] = useState(false);
   const [version, setVersion] = useState(0);
@@ -82,6 +95,8 @@ export function AppProvider({ info: initial, onLocked, children }: { info: Vault
   }, []);
 
   const go = useCallback((r: Route) => {
+    // A full-page move closes the peek, unless it opens the very page that was peeked.
+    setPeek(null);
     setRoute((cur) => {
       if (JSON.stringify(cur) !== JSON.stringify(r)) {
         history.current.push(cur);
@@ -129,8 +144,8 @@ export function AppProvider({ info: initial, onLocked, children }: { info: Vault
   const byId = useMemo(() => new Map(tree.map((p) => [p.id, p])), [tree]);
 
   const value = useMemo<AppCtx>(
-    () => ({ info, tree, byId, route, go, back, canBack, version, refresh, change, newPage, syncing, lock }),
-    [info, tree, byId, route, go, back, canBack, version, refresh, change, newPage, syncing, lock],
+    () => ({ info, tree, byId, route, go, back, canBack, peek, openPeek, closePeek, version, refresh, change, newPage, syncing, lock }),
+    [info, tree, byId, route, go, back, canBack, peek, openPeek, closePeek, version, refresh, change, newPage, syncing, lock],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

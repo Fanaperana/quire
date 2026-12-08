@@ -25,7 +25,7 @@ function compare(a: PropValue | undefined, b: PropValue | undefined): number {
 }
 
 export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inline?: boolean }) {
-  const { change, go } = useApp();
+  const { change, go, openPeek } = useApp();
   const view: DbView = db.view ?? {};
   const layout = view.layout ?? 'table';
   const [filter, setFilter] = useState('');
@@ -83,7 +83,7 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
             <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search…" className="h-7 w-36 pl-7" aria-label="Search rows" />
           </div>
         </div>
-        <Button variant="primary" size="sm" onClick={() => void addRow().then((r) => r?.id && go({ name: 'page', id: r.id }))}>
+        <Button variant="primary" size="sm" onClick={() => void addRow().then((r) => r?.id && openPeek(r.id))}>
           <Plus /> New
         </Button>
       </div>
@@ -98,7 +98,7 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
             </Empty>
           )}
           {shown.map((r) => (
-            <button key={r.id} onClick={() => go({ name: 'page', id: r.id })} className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
+            <button key={r.id} onClick={() => openPeek(r.id)} className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
               <PageIcon icon={r.icon} className="size-4" />
               <span className={cn('min-w-0 flex-1 truncate', !r.title && 'text-faint')}>{r.title || 'Untitled'}</span>
               {db.schema
@@ -131,7 +131,7 @@ interface TableProps {
 }
 
 function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
-  const { change, go } = useApp();
+  const { change, openPeek } = useApp();
   const hidden = new Set(view.hidden ?? []);
   const visible = db.schema.filter((c) => !hidden.has(c.id));
   const cols = `minmax(240px,1.6fr) ${visible.map((c) => (c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
@@ -156,7 +156,7 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
             <div className="flex h-8 min-w-0 items-center gap-1 pl-2 pr-1">
               <PageIcon icon={r.icon} className="size-4" />
               <TitleCell row={r} onCommit={(title) => void change({ op: 'update_page', id: r.id, patch: { title } })} />
-              <Button variant="subtle" size="sm" className="h-6 px-1.5 text-[12px] opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => go({ name: 'page', id: r.id })} aria-label={`Open ${r.title || 'Untitled'}`}>
+              <Button variant="subtle" size="sm" className="h-6 px-1.5 text-[12px] opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => openPeek(r.id)} aria-label={`Open ${r.title || 'Untitled'}`}>
                 <Maximize2 className="!size-3" /> Open
               </Button>
             </div>
@@ -218,7 +218,7 @@ function TotalCell({ col, what, values, onPick }: { col: PropDef; what: Calc; va
 /* Calendar ----------------------------------------------------------------- */
 
 function CalendarLayout({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: Page[]; view: DbView; setView(p: Partial<DbView>): void; setProp(r: Page, k: string, v: PropValue): void; addRow(p: Record<string, PropValue>): Promise<unknown> }) {
-  const { go } = useApp();
+  const { openPeek } = useApp();
   const dates = db.schema.filter((c) => c.kind === 'date');
   const col = dates.find((c) => c.id === view.date_prop) ?? dates[0];
   if (!col)
@@ -237,12 +237,12 @@ function CalendarLayout({ db, rows, view, setView, setProp, addRow }: { db: Page
   return (
     <MonthCalendar
       items={items}
-      onOpen={(it) => go({ name: 'page', id: it.id })}
+      onOpen={(it) => openPeek(it.id)}
       onMove={(it, date) => {
         const r = rows.find((x) => x.id === it.id);
         if (r) setProp(r, col.id, date);
       }}
-      onAdd={(date) => void addRow({ [col.id]: date }).then((r) => (r as { id?: string } | undefined)?.id && go({ name: 'page', id: (r as { id: string }).id }))}
+      onAdd={(date) => void addRow({ [col.id]: date }).then((r) => (r as { id?: string } | undefined)?.id && openPeek((r as { id: string }).id))}
       header={
         dates.length > 1 && (
           <Select aria-label="Date column" className="h-7 w-40" value={col.id} onChange={(e) => setView({ date_prop: e.target.value })}>
@@ -356,7 +356,7 @@ function ColumnHeader({ col, index, db, sort, setView, setSchema }: { col: PropD
 /* Board ------------------------------------------------------------------ */
 
 function Board({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: Page[]; view: DbView; setView(p: Partial<DbView>): void; setProp(r: Page, k: string, v: PropValue): void; addRow(p: Record<string, PropValue>): Promise<unknown> }) {
-  const { go } = useApp();
+  const { openPeek } = useApp();
   const groupable = db.schema.filter((c) => c.kind === 'status' || c.kind === 'select');
   const group = groupable.find((c) => c.id === view.group_by) ?? groupable[0];
   const [over, setOver] = useState<string | null>(null);
@@ -409,7 +409,7 @@ function Board({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: P
                   draggable
                   onDragStart={(e) => (setDragId(r.id), (e.dataTransfer.effectAllowed = 'move'))}
                   onDragEnd={() => setDragId(null)}
-                  onClick={() => go({ name: 'page', id: r.id })}
+                  onClick={() => openPeek(r.id)}
                   className={cn('flex flex-col gap-1.5 rounded-md border border-border bg-card p-2 text-left text-[13px] shadow-xs hover:bg-hover', dragId === r.id && 'opacity-50')}
                 >
                   <span className={cn('flex items-center gap-1.5 font-medium', !r.title && 'text-faint')}>

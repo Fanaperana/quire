@@ -36,13 +36,13 @@ export function useTasks() {
 }
 
 export function TaskRow({ t, showPage = true }: { t: Task; showPage?: boolean }) {
-  const { change, go } = useApp();
+  const { change, openPeek } = useApp();
   const toast = useToast();
   const today = todayIso();
   const toggle = async () => {
     if (t.line === null) {
       // A database row: open it to change its status.
-      go({ name: 'page', id: t.page });
+      openPeek(t.page);
       return;
     }
     try {
@@ -63,7 +63,7 @@ export function TaskRow({ t, showPage = true }: { t: Task; showPage?: boolean })
       >
         {t.done && <span className="text-[10px] leading-none">✓</span>}
       </button>
-      <button onClick={() => go({ name: 'page', id: t.page })} className={cn('min-w-0 flex-1 truncate text-left', t.done && 'text-faint line-through')} title={t.text}>
+      <button onClick={() => openPeek(t.page)} className={cn('min-w-0 flex-1 truncate text-left', t.done && 'text-faint line-through')} title={t.text}>
         {taskLabel(t.text)}
       </button>
       {t.tags.slice(0, 2).map((x) => (
