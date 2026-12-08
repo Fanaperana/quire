@@ -1,7 +1,8 @@
 // A Markdown table drawn as an editable grid (like Notion's simple table): type in cells, add or
 // remove rows and columns, or turn it into a database for typed columns. Edits are written back
 // to the page's Markdown as you type (debounced); the editor keeps the same grid, so focus stays.
-import { Database, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Database, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { ActionContextMenu, type MenuAction } from '@/components/action-menu';
 import { DropdownMenu } from 'radix-ui';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { parseTable, writeTable, type Grid } from '@/components/editor/md-table';
@@ -57,6 +58,20 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
     change({ header: g.header.filter((_, i) => i !== c), rows: g.rows.map((row) => row.filter((_, i) => i !== c)) }, true);
   };
 
+  /** Right-click on a cell: row actions (body cells) and column actions. */
+  const cellActions = (r: number, c: number): MenuAction[] => [
+    ...(r >= 0
+      ? [
+          { label: 'Insert row above', icon: ArrowUpToLine, run: () => addRow(r) },
+          { label: 'Insert row below', icon: ArrowDownToLine, run: () => addRow(r + 1) },
+        ]
+      : []),
+    { label: 'Insert column left', icon: ArrowLeftToLine, section: r >= 0, run: () => addCol(c) },
+    { label: 'Insert column right', icon: ArrowRightToLine, run: () => addCol(c + 1) },
+    ...(r >= 0 ? [{ label: 'Delete row', icon: Trash2, danger: true, run: () => delRow(r) }] : []),
+    { label: 'Delete column', icon: Trash2, danger: r < 0, run: () => delCol(c) },
+  ];
+
   const onKey = (e: KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
     e.stopPropagation();
     if (e.key === 'Enter') {
@@ -111,7 +126,8 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
             <thead>
               <tr className="bg-muted/60">
                 {g.header.map((h, c) => (
-                  <th key={c} className="group/th relative border-b border-border p-0 text-left font-medium [&:not(:first-child)]:border-l">
+                  <ActionContextMenu key={c} actions={cellActions(-1, c)}>
+                  <th className="group/th relative border-b border-border p-0 text-left font-medium [&:not(:first-child)]:border-l">
                     <input aria-label={`Header ${c + 1}`} data-cell={`-1-${c}`} value={h} onChange={(e) => setCell(-1, c, e.target.value)} onKeyDown={(e) => onKey(e, -1, c)} className={cn(cell, 'font-medium text-muted-foreground')} />
                     <DropdownMenu.Root>
                       <DropdownMenu.Trigger aria-label={`Column ${c + 1} actions`} className="absolute right-1 top-1.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground group-hover/th:opacity-100 data-[state=open]:opacity-100">
@@ -133,6 +149,7 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
                       </DropdownMenu.Portal>
                     </DropdownMenu.Root>
                   </th>
+                  </ActionContextMenu>
                 ))}
               </tr>
             </thead>
@@ -140,7 +157,8 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
               {g.rows.map((row, r) => (
                 <tr key={r} className="group/tr">
                   {row.map((v, c) => (
-                    <td key={c} className="relative border-t border-border p-0 [&:not(:first-child)]:border-l">
+                    <ActionContextMenu key={c} actions={cellActions(r, c)}>
+                    <td className="relative border-t border-border p-0 [&:not(:first-child)]:border-l">
                       <input aria-label={`Row ${r + 1}, ${g.header[c] || `column ${c + 1}`}`} data-cell={`${r}-${c}`} value={v} onChange={(e) => setCell(r, c, e.target.value)} onKeyDown={(e) => onKey(e, r, c)} className={cell} />
                       {c === n - 1 && (
                         <DropdownMenu.Root>
@@ -164,6 +182,7 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
                         </DropdownMenu.Root>
                       )}
                     </td>
+                    </ActionContextMenu>
                   ))}
                 </tr>
               ))}

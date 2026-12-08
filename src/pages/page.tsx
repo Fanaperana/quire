@@ -1,6 +1,7 @@
 // One page: breadcrumbs, icon and title, properties (for a database row), the editor, then
 // sub-pages, attachments and backlinks. A database page shows the database view instead.
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { PageContextMenu } from '@/components/page-menu';
 import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, FileText, ImagePlus, Link2, Maximize2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -339,10 +340,12 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-1.5">
                     {subPages.map((c) => (
                       <PageHover key={c.id} id={c.id} side="top">
+                        <PageContextMenu page={c}>
                         <button onClick={clickPage(c.id)} className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-[13px] hover:bg-hover">
                           <PageIcon icon={c.icon} kind={c.kind} className="size-4" />
                           <span className="truncate">{c.title || 'Untitled'}</span>
                         </button>
+                        </PageContextMenu>
                       </PageHover>
                     ))}
                     <button onClick={() => void flush().then(() => newPage(page.id))} className="flex h-9 items-center gap-2 rounded-md px-2.5 text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
@@ -371,11 +374,13 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
                   <div className="space-y-px">
                     {view.backlinks.map((b) => (
                       <PageHover key={b.id} id={b.id}>
+                        <PageContextMenu page={b}>
                         <button onClick={clickPage(b.id)} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
                           <Link2 className="size-4 text-faint" />
                           <PageIcon icon={b.icon} kind={b.kind} className="size-4" />
                           <span className="truncate">{b.title || 'Untitled'}</span>
                         </button>
+                        </PageContextMenu>
                       </PageHover>
                     ))}
                   </div>

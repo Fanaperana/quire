@@ -1,8 +1,9 @@
 // Tags: pick one or more tags to see every page that has all of them (and checklist tasks with
 // those #tags). Rename or remove a tag across the vault.
 import { MoreHorizontal, Pencil, Tag, Trash2, X } from 'lucide-react';
-import { DropdownMenu } from 'radix-ui';
+import { ActionContextMenu, ActionDropdown, type MenuAction } from '@/components/action-menu';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { PageContextMenu } from '@/components/page-menu';
 import { PageHover } from '@/components/page-preview';
 import { PageFrame } from '@/components/shell';
 import { Button, Dialog, Empty, Field, Input, SectionLabel, TagPill } from '@/components/ui';
@@ -21,6 +22,10 @@ export function TagsScreen({ selected }: { selected: string[] }) {
   const [q, setQ] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const tagActions = (name: string): MenuAction[] => [
+    { label: 'Rename…', icon: Pencil, run: () => setRenaming(name) },
+    { label: 'Remove from all pages…', icon: Trash2, danger: true, run: () => setRemoving(name) },
+  ];
 
   useEffect(() => {
     let live = true;
@@ -54,27 +59,17 @@ export function TagsScreen({ selected }: { selected: string[] }) {
                 {shownTags.map((t) => {
                   const on = selected.includes(t.name);
                   return (
-                    <span key={t.name} className={cn('group inline-flex items-center rounded-md border', on ? 'border-signal/50 bg-signal-soft' : 'border-border bg-card')}>
+                    <ActionContextMenu key={t.name} actions={tagActions(t.name)}>
+                    <span className={cn('group inline-flex items-center rounded-md border', on ? 'border-signal/50 bg-signal-soft' : 'border-border bg-card')}>
                       <button onClick={() => toggle(t.name)} aria-pressed={on} className="flex h-7 items-center gap-1.5 pl-1.5 pr-1 text-[12.5px]">
                         <TagPill tag={t.name} />
                         <span className="tabular-nums text-faint">{t.pages}</span>
                       </button>
-                      <DropdownMenu.Root>
-                        <DropdownMenu.Trigger aria-label={`Actions for #${t.name}`} className="mr-0.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100">
-                          <MoreHorizontal className="size-3.5" />
-                        </DropdownMenu.Trigger>
-                        <DropdownMenu.Portal>
-                          <DropdownMenu.Content align="start" sideOffset={4} className="z-50 w-48 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg animate-in fade-in">
-                            <DropdownMenu.Item className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground" onSelect={() => setRenaming(t.name)}>
-                              <Pencil /> Rename…
-                            </DropdownMenu.Item>
-                            <DropdownMenu.Item className="flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-red outline-none data-[highlighted]:bg-hover [&_svg]:size-4" onSelect={() => setRemoving(t.name)}>
-                              <Trash2 /> Remove from all pages…
-                            </DropdownMenu.Item>
-                          </DropdownMenu.Content>
-                        </DropdownMenu.Portal>
-                      </DropdownMenu.Root>
+                      <ActionDropdown actions={tagActions(t.name)} label={`Actions for #${t.name}`} className="mr-0.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100">
+                        <MoreHorizontal className="size-3.5" />
+                      </ActionDropdown>
                     </span>
+                    </ActionContextMenu>
                   );
                 })}
                 {!shownTags.length && <span className="text-[13px] text-faint">No tag matches.</span>}
@@ -100,6 +95,7 @@ export function TagsScreen({ selected }: { selected: string[] }) {
                 <div className="divide-y divide-border rounded-lg border border-border">
                   {pages.map((p) => (
                     <PageHover key={p.id} id={p.id}>
+                      <PageContextMenu page={p}>
                       <button onClick={(e) => (e.ctrlKey || e.metaKey ? go({ name: 'page', id: p.id }) : openPeek(p.id))} className="flex h-10 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
                         <PageIcon icon={p.icon} kind={p.kind} className="size-4" />
                         <span className="min-w-0 truncate font-medium">{p.title || 'Untitled'}</span>
@@ -114,6 +110,7 @@ export function TagsScreen({ selected }: { selected: string[] }) {
                         </span>
                         <span className="w-20 shrink-0 text-right text-[11.5px] text-faint">{relative(p.updated_at)}</span>
                       </button>
+                      </PageContextMenu>
                     </PageHover>
                   ))}
                 </div>

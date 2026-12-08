@@ -9,7 +9,7 @@ import { api, type Task } from '@/lib/api';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
 import { message } from '@/lib/utils';
-import { taskLabel, useTasks } from './tasks';
+import { TaskContextMenu, taskLabel, useTasks } from './tasks';
 
 const key = (t: Task) => `${t.page}:${t.line ?? 'row'}`;
 
@@ -86,6 +86,10 @@ export function CalendarScreen() {
             }}
             onMove={move}
             onAdd={(d) => void add(d)}
+            wrapItem={(it, chip) => {
+              const t = byKey.get(it.id);
+              return t ? <TaskContextMenu t={t}>{chip}</TaskContextMenu> : chip;
+            }}
             header={
               <span className="flex items-center gap-3 text-[11.5px] text-faint">
                 <span className="flex items-center gap-1">

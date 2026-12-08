@@ -1,7 +1,8 @@
 // The sidebar's page tree: expand, add a sub-page, a row menu, and drag to move or reorder.
-import { ChevronRight, Copy, CornerLeftUp, MoreHorizontal, Plus, Star, StarOff, Trash2 } from 'lucide-react';
-import { DropdownMenu } from 'radix-ui';
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react';
+import { ActionContextMenu, ActionDropdown } from '@/components/action-menu';
+import { usePageActions } from '@/components/page-menu';
+import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import type { PageSummary } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
@@ -96,6 +97,7 @@ export function PageTree() {
     };
     return (
       <div key={p.id}>
+        <TreeContextMenu page={p} onAddInside={() => toggle(p.id, true)}>
         <div
           draggable
           onDragStart={(e) => {
@@ -128,7 +130,7 @@ export function PageTree() {
             <PageIcon icon={p.icon} kind={p.kind} className="size-4" />
             <span className={cn('truncate', !p.title && 'text-faint')}>{p.title || 'Untitled'}</span>
           </button>
-          <RowMenu page={p} />
+          <RowMenu page={p} onAddInside={() => toggle(p.id, true)} />
           {p.kind === 'page' && (
             <button
               aria-label={`Add a page inside ${p.title || 'Untitled'}`}
@@ -143,6 +145,7 @@ export function PageTree() {
             </button>
           )}
         </div>
+        </TreeContextMenu>
         {isOpen && children.map((c) => row(c, depth + 1))}
       </div>
     );
@@ -153,44 +156,18 @@ export function PageTree() {
   return <div className="space-y-px">{top.map((p) => row(p, 0))}</div>;
 }
 
-function RowMenu({ page }: { page: PageSummary }) {
-  const { change, route, go, tree } = useApp();
-  const topOrder = tree.filter((p) => !p.parent).reduce((m, p) => Math.max(m, p.order), 0) + 1;
-  const item = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
+function RowMenu({ page, onAddInside }: { page: PageSummary; onAddInside(): void }) {
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        aria-label={`More for ${page.title || 'Untitled'}`}
-        className="flex size-5 shrink-0 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-accent hover:text-foreground group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100"
-      >
-        <MoreHorizontal className="size-3.5" />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} className="z-50 w-52 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg animate-in fade-in">
-          <DropdownMenu.Item className={item} onSelect={() => void change({ op: 'update_page', id: page.id, patch: { favorite: !page.favorite } })}>
-            {page.favorite ? <StarOff /> : <Star />} {page.favorite ? 'Remove from favorites' : 'Add to favorites'}
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={item} onSelect={() => void change({ op: 'duplicate_page', id: page.id }, 'Duplicated')}>
-            <Copy /> Duplicate
-          </DropdownMenu.Item>
-          {page.parent && (
-            <DropdownMenu.Item className={item} onSelect={() => void change({ op: 'move_page', id: page.id, parent: null, order: topOrder })}>
-              <CornerLeftUp /> Move to top level
-            </DropdownMenu.Item>
-          )}
-          <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item
-            className={cn(item, 'text-red [&_svg]:text-red')}
-            onSelect={() =>
-              void change({ op: 'trash_page', id: page.id }, 'Moved to trash').then(() => {
-                if (route.name === 'page' && route.id === page.id) go({ name: 'home' });
-              })
-            }
-          >
-            <Trash2 /> Move to trash
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <ActionDropdown
+      actions={usePageActions(page, onAddInside)}
+      label={`More for ${page.title || 'Untitled'}`}
+      className="flex size-5 shrink-0 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-accent hover:text-foreground group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100"
+    >
+      <MoreHorizontal className="size-3.5" />
+    </ActionDropdown>
   );
+}
+
+function TreeContextMenu({ page, onAddInside, children }: { page: PageSummary; onAddInside(): void; children: ReactNode }) {
+  return <ActionContextMenu actions={usePageActions(page, onAddInside)}>{children}</ActionContextMenu>;
 }

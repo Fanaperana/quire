@@ -1,7 +1,8 @@
 // Every task in the vault: checklist items from any page and database rows with a status and a
 // date. Grouped by when they are due.
-import { CheckCircle2, ListTodo } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { CalendarArrowUp, CalendarClock, CalendarX, CheckCircle2, Circle, ListTodo, Maximize2, PanelRight } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ActionContextMenu, type MenuAction } from '@/components/action-menu';
 import { plainText } from '@/components/editor/links';
 import { PageFrame } from '@/components/shell';
 import { Button, Empty, Input, Pill, SectionLabel, TagPill } from '@/components/ui';
@@ -36,6 +37,35 @@ export function useTasks() {
   return tasks;
 }
 
+const addDays = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** Right-click actions for a task (a checklist item or a dated database row). */
+function useTaskActions(t: Task): MenuAction[] {
+  const { change, go, openPeek } = useApp();
+  const setDue = (due: string | null) => {
+    if (t.line !== null) void change({ op: 'set_task_due', page: t.page, line: t.line, due }, due ? `Moved to ${day(due)}` : 'Date removed');
+    else if (t.date_prop) void change({ op: 'update_page', id: t.page, patch: { props: { [t.date_prop]: due } } }, due ? `Moved to ${day(due)}` : 'Date removed');
+  };
+  const checklist = t.line !== null;
+  return [
+    { label: 'Open in side peek', icon: PanelRight, run: () => openPeek(t.page) },
+    { label: 'Open as full page', icon: Maximize2, run: () => go({ name: 'page', id: t.page }) },
+    ...(checklist ? [{ label: t.done ? 'Mark as not done' : 'Mark as done', icon: t.done ? Circle : CheckCircle2, section: true, run: () => void change({ op: 'set_task', page: t.page, line: t.line!, done: !t.done }) }] : []),
+    { label: 'Due today', icon: CalendarClock, section: !checklist, disabled: t.due === todayIso(), run: () => setDue(todayIso()) },
+    { label: 'Due tomorrow', icon: CalendarArrowUp, disabled: t.due === addDays(1), run: () => setDue(addDays(1)) },
+    { label: 'Remove the date', icon: CalendarX, disabled: !t.due, run: () => setDue(null) },
+  ];
+}
+
+/** Right-click anywhere on `children` (one element) for the task's actions. */
+export function TaskContextMenu({ t, children }: { t: Task; children: ReactNode }) {
+  return <ActionContextMenu actions={useTaskActions(t)}>{children}</ActionContextMenu>;
+}
+
 export function TaskRow({ t, showPage = true }: { t: Task; showPage?: boolean }) {
   const { change, openPeek } = useApp();
   const toast = useToast();
@@ -53,6 +83,7 @@ export function TaskRow({ t, showPage = true }: { t: Task; showPage?: boolean })
     }
   };
   return (
+    <TaskContextMenu t={t}>
     <div className="group flex h-8 items-center gap-2 rounded-md px-2 text-[13px] hover:bg-hover">
       <button
         role="checkbox"
@@ -74,6 +105,7 @@ export function TaskRow({ t, showPage = true }: { t: Task; showPage?: boolean })
       {t.due && <span className={cn('w-24 shrink-0 text-right text-[12px] tabular-nums', !t.done && t.due < today ? 'text-red' : t.due === today ? 'text-amber' : 'text-muted-foreground')}>{t.due === today ? 'Today' : day(t.due)}</span>}
       {showPage && <span className="w-40 shrink-0 truncate text-right text-[12px] text-faint">{t.page_title || 'Untitled'}</span>}
     </div>
+    </TaskContextMenu>
   );
 }
 

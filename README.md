@@ -46,6 +46,10 @@ Notion's structure without giving the text to a cloud.
   table of dated records, such as imported orders, does not fill your task list). Tables show 20
   rows per page by default: pick 5, 10, 20 or All, or Custom to type any count up to 10,000.
   First, previous, next and last page buttons move between pages; the search box and filters work on every row, not only the current page.
+  **Freeze** columns and rows so they stay in view: "Freeze up to this column" in a column's menu
+  (right-click the Name header for Name alone), and "Freeze this row" or "Freeze rows 1–N" in a
+  row's menu. The header row always stays at the top; the table scrolls in its own box (up to
+  70% of the window inline, the window height on a database page). Saved per table.
 - **CSV import.** `/` → **Import CSV…** in a page makes a new inline database from a file; the
   **Import** button in a database's toolbar adds a file's rows to it. A preview shows the first
   rows. The separator (comma, semicolon, tab, pipe), a UTF-8 BOM and quoted cells are detected,
@@ -54,6 +58,12 @@ Notion's structure without giving the text to a cloud.
   to a column, the row name, or Skip (same names are matched for you); new select values become
   options. Up to 50,000 rows per file; 1,200 rows import in one change. The file is read, not
   stored.
+- **Right-click menus.** Right-click opens the same actions as the `⋯` button everywhere one
+  exists: pages in the sidebar, on Home, in sub-page and "Linked from" lists and on the Tags
+  screen; database rows in every layout (table, list, board, calendar); column headers; tags;
+  tasks in Home, Tasks and the Calendar (open, mark done, due today or tomorrow, remove the date);
+  and simple-table cells (insert or delete rows and columns). Editor text keeps the system menu
+  (cut, copy, paste).
 - **Simple tables.** A Markdown table (`/` → Simple table) shows as an editable grid: type in
   cells (saved as you type, about 300 ms after the last key), Enter and arrows move, insert or
   delete rows and columns, or **Turn into database** for typed columns. It stays plain Markdown.

@@ -1,5 +1,6 @@
 // Home: what needs doing, what changed, and quick ways to start.
 import { AlarmClock, CalendarCheck, Database, FilePlus2, FileText, ListTodo, Sparkles, Star } from 'lucide-react';
+import { PageContextMenu } from '@/components/page-menu';
 import { useEffect, useState } from 'react';
 import { PageFrame, Stat } from '@/components/shell';
 import { Button, Empty, SectionLabel } from '@/components/ui';
@@ -81,11 +82,13 @@ export function HomeScreen() {
               ) : (
                 <div className="space-y-px">
                   {recent.map((p) => (
-                    <button key={p.id} onClick={() => go({ name: 'page', id: p.id })} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
+                    <PageContextMenu key={p.id} page={p}>
+                    <button onClick={() => go({ name: 'page', id: p.id })} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
                       <PageIcon icon={p.icon} kind={p.kind} className="size-4" />
                       <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
                       <span className="shrink-0 text-[11.5px] text-faint">{relative(p.updated_at)}</span>
                     </button>
+                    </PageContextMenu>
                   ))}
                 </div>
               )}
@@ -96,13 +99,15 @@ export function HomeScreen() {
               <SectionLabel>Favorites</SectionLabel>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2">
                 {favorites.map((p) => (
-                  <button key={p.id} onClick={() => go({ name: 'page', id: p.id })} className="flex h-16 flex-col justify-between rounded-lg border border-border bg-card p-2.5 text-left hover:bg-hover">
+                  <PageContextMenu key={p.id} page={p}>
+                  <button onClick={() => go({ name: 'page', id: p.id })} className="flex h-16 flex-col justify-between rounded-lg border border-border bg-card p-2.5 text-left hover:bg-hover">
                     <PageIcon icon={p.icon} kind={p.kind} className="size-4" />
                     <span className="flex items-center gap-1 truncate text-[13px] font-medium">
                       {p.title || 'Untitled'}
                       <Star className="size-3 shrink-0 fill-amber text-amber" />
                     </span>
                   </button>
+                  </PageContextMenu>
                 ))}
               </div>
             </section>
