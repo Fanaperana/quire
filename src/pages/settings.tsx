@@ -22,9 +22,9 @@ export type SettingsTab = 'vault' | 'security' | 'appearance' | 'agents' | 'acti
 const TABS: { id: SettingsTab; label: string; icon: LucideIcon; hint: string }[] = [
   { id: 'vault', label: 'Vault', icon: HardDrive, hint: 'Name, folder, contents' },
   { id: 'security', label: 'Security', icon: ShieldCheck, hint: 'Passphrase and auto-lock' },
-  { id: 'appearance', label: 'Appearance', icon: Palette, hint: 'Theme, colours, scale' },
+  { id: 'appearance', label: 'Appearance', icon: Palette, hint: 'Theme, colours and scale for this device' },
   { id: 'agents', label: 'Agents', icon: Bot, hint: 'MCP server and tokens' },
-  { id: 'activity', label: 'Activity', icon: Activity, hint: 'What happened here' },
+  { id: 'activity', label: 'Activity', icon: Activity, hint: 'What happened in this vault on this device. Kept encrypted in the vault folder, never synced, and never page text.' },
 ];
 
 export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {

@@ -157,7 +157,6 @@ export function ActivityView() {
   const todayKey = new Date().toISOString().slice(0, 10);
   return (
         <div>
-          <p className="mb-3 text-[12.5px] text-muted-foreground">What happened in this vault on this device. Kept encrypted in the vault folder, never synced, and it never records page text.</p>
           <div className="mb-4 flex flex-wrap gap-1" role="toolbar" aria-label="Filter activity">
             {KINDS.map((k) => (
               <Button key={k.id} size="sm" variant={kind === k.id ? 'subtle' : 'ghost'} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
