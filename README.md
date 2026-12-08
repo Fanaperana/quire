@@ -47,6 +47,9 @@ Notion's structure without giving the text to a cloud.
 - **Files.** Paste, drop or attach files; images show inline. They are encrypted into the vault and
   served to the window from memory, never written to disk in plaintext. "Save a copy…" exports one.
 - **Search.** Ctrl/⌘ K searches titles and text and runs commands.
+- **Pickers.** Dates use the shadcn/ui Calendar (react-day-picker) in a popover with Today,
+  Tomorrow and Clear; dropdowns use shadcn's Radix Select, both styled to match the app in light
+  and dark. No native OS date or select popups.
 - **Agents (MCP).** Settings → Agents runs an MCP server on `127.0.0.1:47834`. Each token is
   limited to one page and everything under it (or the whole vault), read-only or read-write. Pages
   outside a token's scope do not exist for that agent. Changes by agents go through the same change

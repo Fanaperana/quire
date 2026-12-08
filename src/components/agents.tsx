@@ -65,7 +65,7 @@ export function AgentsSection({ settings, save }: { settings: AppSettings | null
               <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
               <span className="max-w-48 truncate text-[12px] text-muted-foreground">{scopeText(t)}</span>
               <Pill tone={t.scope.write ? 'amber' : 'blue'}>{t.scope.write ? 'read-write' : 'read-only'}</Pill>
-              <span className="w-24 shrink-0 text-right text-[11.5px] text-faint">{t.last_used ? `used ${relative(t.last_used)}` : 'never used'}</span>
+              <span className="shrink-0 whitespace-nowrap text-right text-[11.5px] text-faint">{t.last_used ? `used ${relative(t.last_used)}` : 'never used'}</span>
               <Button variant="ghost" size="icon-sm" aria-label={`Revoke ${t.name}`} onClick={() => setRevoke(t)}>
                 <Trash2 />
               </Button>

@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { X, type LucideIcon } from 'lucide-react';
-import { Dialog as D, Tooltip as T } from 'radix-ui';
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Check, ChevronDown, X, type LucideIcon } from 'lucide-react';
+import { Dialog as D, Select as S, Tooltip as T } from 'radix-ui';
+import { Children, forwardRef, isValidElement, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type TextareaHTMLAttributes } from 'react';
 export type Tone = 'gray' | 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'pink' | 'teal' | 'signal';
 import { cn } from '@/lib/utils';
 
@@ -51,10 +51,63 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 ));
 Textarea.displayName = 'Textarea';
 
-export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...props }, ref) => (
-  <select ref={ref} className={cn(field, 'h-8 pr-6', className)} {...props} />
-));
-Select.displayName = 'Select';
+/* Select: shadcn's Radix Select, with the same props as a native <select> (`value`,
+   `onChange(e)` and <option> children) so call sites stay simple. */
+
+const EMPTY = '__empty__';
+
+interface SelectProps {
+  value?: string | number;
+  onChange?(e: { target: { value: string } }): void;
+  children?: ReactNode;
+  className?: string;
+  disabled?: boolean;
+  'aria-label'?: string;
+  id?: string;
+}
+
+function options(children: ReactNode): { value: string; label: ReactNode; disabled?: boolean }[] {
+  return Children.toArray(children).flatMap((c) => {
+    if (!isValidElement(c)) return [];
+    const el = c as ReactElement<{ value?: string | number; children?: ReactNode; disabled?: boolean }>;
+    if (el.type === 'option') return [{ value: String(el.props.value ?? ''), label: el.props.children, disabled: el.props.disabled }];
+    return options(el.props.children);
+  });
+}
+
+export function Select({ value, onChange, children, className, disabled, id, 'aria-label': ariaLabel }: SelectProps) {
+  const opts = options(children);
+  const v = value === undefined || value === '' ? EMPTY : String(value);
+  return (
+    <S.Root value={v} disabled={disabled} onValueChange={(nv) => onChange?.({ target: { value: nv === EMPTY ? '' : nv } })}>
+      <S.Trigger id={id} aria-label={ariaLabel} className={cn(field, 'flex h-8 items-center justify-between gap-1.5 text-left data-[placeholder]:text-faint data-[state=open]:border-ring [&>span]:truncate', className)}>
+        <S.Value />
+        <S.Icon asChild>
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+        </S.Icon>
+      </S.Trigger>
+      <S.Portal>
+        <S.Content position="popper" sideOffset={4} className="z-[60] max-h-[min(var(--radix-select-content-available-height),320px)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-popover text-[13px] shadow-lg animate-in fade-in zoom-in-95">
+          <S.Viewport className="p-1">
+            {opts.map((o) => (
+              <S.Item
+                key={o.value || EMPTY}
+                value={o.value === '' ? EMPTY : o.value}
+                disabled={o.disabled}
+                className="relative flex h-8 cursor-default select-none items-center rounded-md pl-2 pr-7 outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover"
+              >
+                <S.ItemText>{o.label}</S.ItemText>
+                <S.ItemIndicator className="absolute right-2 flex items-center">
+                  <Check className="size-3.5 text-signal" />
+                </S.ItemIndicator>
+              </S.Item>
+            ))}
+          </S.Viewport>
+        </S.Content>
+      </S.Portal>
+    </S.Root>
+  );
+}
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return (
