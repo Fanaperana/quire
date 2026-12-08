@@ -50,13 +50,13 @@ fn main() {
         h.join().expect("join");
     }
     let rev = v.state().expect("state").pages.get(&id2).map(|p| p.rev).unwrap_or_default();
-    println!("2. 8 threads x 100 saves of one page: {} failed applies, final rev {rev} (802 if none lost)", errors.load(std::sync::atomic::Ordering::Relaxed));
+    println!("2. 8 threads x 100 saves of one page: {} failed applies, final rev {rev} (801 if none lost)", errors.load(std::sync::atomic::Ordering::Relaxed));
 
     // 3. Tick a task by line number after the page text moved (Tasks screen loaded earlier).
     let id3 = create(&v, None, "Tasks", "- [ ] Pay rent\n- [ ] Call bank");
     let stale_line = query::all_tasks(&v.state().expect("state")).iter().find(|t| t.page == id3 && t.text.contains("Call bank")).and_then(|t| t.line).expect("line");
     apply(&v, Change::UpdatePage { id: id3.clone(), patch: PagePatch { body: Some("- [ ] New first\n- [ ] Pay rent\n- [ ] Call bank".into()), ..Default::default() } }).expect("edit");
-    let r = apply(&v, Change::SetTask { page: id3.clone(), line: stale_line, done: true });
+    let r = apply(&v, Change::SetTask { page: id3.clone(), line: stale_line, done: true, text: Some("Call bank".into()) });
     let body = v.state().expect("state").pages.get(&id3).map(|p| p.body.clone()).unwrap_or_default();
     println!("3. stale SetTask for \"Call bank\" (line {stale_line}): ok={} body now: {:?}", r.is_ok(), body);
 

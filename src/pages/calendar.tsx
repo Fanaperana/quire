@@ -40,7 +40,7 @@ export function CalendarScreen() {
   const move = (it: CalItem, date: string) => {
     const t = byKey.get(it.id);
     if (!t) return;
-    if (t.line !== null) void change({ op: 'set_task_due', page: t.page, line: t.line, due: date }, `Moved to ${date}`);
+    if (t.line !== null) void change({ op: 'set_task_due', page: t.page, line: t.line, due: date, text: t.text }, `Moved to ${date}`);
     else if (t.date_prop) void change({ op: 'update_page', id: t.page, patch: { props: { [t.date_prop]: date } } }, `Moved to ${date}`);
   };
 

@@ -47,14 +47,14 @@ const addDays = (n: number) => {
 function useTaskActions(t: Task): MenuAction[] {
   const { change, go, openPeek } = useApp();
   const setDue = (due: string | null) => {
-    if (t.line !== null) void change({ op: 'set_task_due', page: t.page, line: t.line, due }, due ? `Moved to ${day(due)}` : 'Date removed');
+    if (t.line !== null) void change({ op: 'set_task_due', page: t.page, line: t.line, due, text: t.text }, due ? `Moved to ${day(due)}` : 'Date removed');
     else if (t.date_prop) void change({ op: 'update_page', id: t.page, patch: { props: { [t.date_prop]: due } } }, due ? `Moved to ${day(due)}` : 'Date removed');
   };
   const checklist = t.line !== null;
   return [
     { label: 'Open in side peek', icon: PanelRight, run: () => openPeek(t.page) },
     { label: 'Open as full page', icon: Maximize2, run: () => go({ name: 'page', id: t.page }) },
-    ...(checklist ? [{ label: t.done ? 'Mark as not done' : 'Mark as done', icon: t.done ? Circle : CheckCircle2, section: true, run: () => void change({ op: 'set_task', page: t.page, line: t.line!, done: !t.done }) }] : []),
+    ...(checklist ? [{ label: t.done ? 'Mark as not done' : 'Mark as done', icon: t.done ? Circle : CheckCircle2, section: true, run: () => void change({ op: 'set_task', page: t.page, line: t.line!, done: !t.done, text: t.text }) }] : []),
     { label: 'Due today', icon: CalendarClock, section: !checklist, disabled: t.due === todayIso(), run: () => setDue(todayIso()) },
     { label: 'Due tomorrow', icon: CalendarArrowUp, disabled: t.due === addDays(1), run: () => setDue(addDays(1)) },
     { label: 'Remove the date', icon: CalendarX, disabled: !t.due, run: () => setDue(null) },
@@ -77,7 +77,7 @@ export function TaskRow({ t, showPage = true }: { t: Task; showPage?: boolean })
       return;
     }
     try {
-      await change({ op: 'set_task', page: t.page, line: t.line, done: !t.done });
+      await change({ op: 'set_task', page: t.page, line: t.line, done: !t.done, text: t.text });
     } catch (e) {
       toast(message(e), 'error');
     }

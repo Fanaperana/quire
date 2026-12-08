@@ -219,8 +219,8 @@ export type Change =
   | { op: 'trash_page'; id: string }
   | { op: 'restore_page'; id: string }
   | { op: 'purge_page'; id: string }
-  | { op: 'set_task'; page: string; line: number; done: boolean }
-  | { op: 'set_task_due'; page: string; line: number; due: string | null }
+  | { op: 'set_task'; page: string; line: number; done: boolean; text?: string }
+  | { op: 'set_task_due'; page: string; line: number; due: string | null; text?: string }
   | { op: 'update_rows'; database: string; rows: Record<string, Record<string, PropValue>> }
   | { op: 'rename_tag'; from: string; to: string }
   | { op: 'remove_tag'; name: string };

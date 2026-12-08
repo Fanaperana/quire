@@ -96,10 +96,8 @@ impl KeyFile {
 
     /// Write atomically: a temp file, then rename, so a crash never leaves a half key file.
     pub fn save(&self, dir: &Path) -> Result<()> {
-        let tmp = dir.join(format!("{FILE_NAME}.tmp"));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(tmp, dir.join(FILE_NAME))?;
-        Ok(())
+        // Flushed and renamed: losing this file would lose the vault.
+        crate::store::write_atomic(&dir.join(FILE_NAME), &serde_json::to_vec_pretty(self)?)
     }
 }
 

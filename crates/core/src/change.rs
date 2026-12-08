@@ -57,17 +57,23 @@ pub enum Change {
     PurgePage {
         id: String,
     },
-    /// Tick or untick the checklist item on `line` (0-based) of a page body.
+    /// Tick or untick the checklist item on `line` (0-based) of a page body. `text` is the
+    /// item's text as the caller saw it: when the body moved, the item is found by its text near
+    /// `line`, and a missing one is refused, so a stale line never changes another task.
     SetTask {
         page: String,
         line: usize,
         done: bool,
+        #[serde(default)]
+        text: Option<String>,
     },
-    /// Set or clear the `@date` of the checklist item on `line`.
+    /// Set or clear the `@date` of the checklist item on `line` (`text` as for `SetTask`).
     SetTaskDue {
         page: String,
         line: usize,
         due: Option<String>,
+        #[serde(default)]
+        text: Option<String>,
     },
     /// Set property values on many rows of one database at once (column edits: renamed or
     /// removed options, converted types, duplicated columns). A `null` value clears it.
@@ -135,6 +141,7 @@ pub fn apply(v: &Vault, change: Change) -> Result<Value> {
 
 /// Apply a change for an agent (`by` = its token name, shown in the audit log).
 pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
+    let _writer = v.write_guard()?;
     let name = change.name();
     let (target, out) = match change {
         Change::CreatePage { parent, kind, title, icon, body, props, schema } => {
@@ -249,15 +256,17 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             }
             (Some(id), json!({ "purged": ids.len() }))
         }
-        Change::SetTask { page: pid, line, done } => {
+        Change::SetTask { page: pid, line, done, text } => {
             let mut p = live_page(v, &pid)?;
+            let line = crate::tasks::locate(&p.body, line, text.as_deref())?;
             p.body = crate::tasks::set_done(&p.body, line, done)?;
             touch(v, &mut p);
             save(v, Object::Page(p))?;
             (Some(pid), Value::Null)
         }
-        Change::SetTaskDue { page: pid, line, due } => {
+        Change::SetTaskDue { page: pid, line, due, text } => {
             let mut p = live_page(v, &pid)?;
+            let line = crate::tasks::locate(&p.body, line, text.as_deref())?;
             p.body = crate::tasks::set_due(&p.body, line, due.as_deref())?;
             touch(v, &mut p);
             save(v, Object::Page(p))?;
@@ -484,6 +493,51 @@ pub fn recent_audit(v: &Vault, n: usize) -> Result<Vec<AuditEntry>> {
 mod tests {
     use super::*;
     use crate::vault::test_vault;
+
+    /// Regression: saves ran unlocked, so parallel writers failed on a shared temp file and
+    /// overwrote each other's fields (an agent writing while the user types).
+    #[test]
+    fn parallel_writers_lose_nothing() {
+        let (_d, v) = test_vault();
+        let v = std::sync::Arc::new(v);
+        let id = create(&v, None, "t0");
+        let (n, threads) = (40, 6);
+        let hs: Vec<_> = (0..threads)
+            .map(|t| {
+                let (v, id) = (v.clone(), id.clone());
+                std::thread::spawn(move || {
+                    for i in 1..=n {
+                        let patch = if t % 2 == 0 { PagePatch { title: Some(format!("t{i}")), ..Default::default() } } else { PagePatch { body: Some(format!("b{i}")), ..Default::default() } };
+                        apply(&v, Change::UpdatePage { id: id.clone(), patch }).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap();
+        }
+        let p = v.state().unwrap().pages.get(&id).cloned().unwrap();
+        assert_eq!((p.rev, p.title.as_str(), p.body.as_str()), (1 + n as u64 * threads, format!("t{n}").as_str(), format!("b{n}").as_str()));
+        drop(v);
+        let tmp = walkdir::WalkDir::new(_d.path()).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+        assert_eq!(tmp, 0, "no temp files are left behind");
+    }
+
+    /// Regression: a stale line number ticked whichever task had moved onto that line.
+    #[test]
+    fn stale_task_line_finds_the_task_by_text() {
+        let (_d, v) = test_vault();
+        let id = create(&v, None, "Tasks");
+        apply(&v, Change::UpdatePage { id: id.clone(), patch: PagePatch { body: Some("- [ ] New first\n- [ ] Pay rent\n- [ ] Call bank".into()), ..Default::default() } }).unwrap();
+        // The caller saw "Call bank" on line 1, before a line was added above it.
+        apply(&v, Change::SetTask { page: id.clone(), line: 1, done: true, text: Some("Call bank".into()) }).unwrap();
+        apply(&v, Change::SetTaskDue { page: id.clone(), line: 0, due: Some("2026-12-31".into()), text: Some("Pay rent".into()) }).unwrap();
+        let body = v.state().unwrap().pages[&id].body.clone();
+        assert_eq!(body, "- [ ] New first\n- [ ] Pay rent @2026-12-31\n- [x] Call bank");
+        let gone = apply(&v, Change::SetTask { page: id.clone(), line: 2, done: false, text: Some("Walk the dog".into()) });
+        assert!(matches!(gone, Err(Error::Invalid(_))));
+        assert_eq!(v.state().unwrap().pages[&id].body, body, "a refused change leaves the text as it was");
+    }
 
     fn create(v: &Vault, parent: Option<&str>, title: &str) -> String {
         let r = apply(v, Change::CreatePage { parent: parent.map(String::from), kind: PageKind::Page, title: title.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap();

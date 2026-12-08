@@ -297,6 +297,7 @@ pub fn sync(v: &Vault, cfg: &RemoteConfig) -> Result<Report> {
 }
 
 pub fn sync_with(v: &Vault, remote: &dyn Remote, cfg: &RemoteConfig) -> Result<Report> {
+    let _writer = v.write_guard()?;
     let mut base = load_base(v, cfg);
     // A fresh clone: what it downloaded is in sync with the remote it came from.
     let cloned = v.dir().join(LOCAL_DIR).join(CLONED_FILE);

@@ -39,10 +39,7 @@ impl BlobStore {
         if p.exists() {
             return Ok(name);
         }
-        std::fs::create_dir_all(p.parent().expect("blob path has a parent"))?;
-        let tmp = p.with_extension("tmp");
-        std::fs::write(&tmp, crypto::seal_blob(&self.enc, &name, data))?;
-        std::fs::rename(&tmp, &p)?;
+        crate::store::write_atomic(&p, &crypto::seal_blob(&self.enc, &name, data))?;
         Ok(name)
     }
 

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +53,9 @@ pub struct Vault {
     device: String,
     state: RwLock<State>,
     warnings: Mutex<Vec<String>>,
+    /// Held for a whole change (read, modify, write, audit) and for a sync run, so two writers
+    /// never interleave: without it, one save can overwrite another's fields or its file.
+    writer: Mutex<()>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -113,7 +116,7 @@ impl Vault {
         let objects = ObjectStore::new(dir, &dek);
         let blobs = BlobStore::new(dir, &dek);
         let device = device_id(dir)?;
-        let vault = Vault { dir: dir.to_path_buf(), keyfile: Mutex::new(keyfile), dek, objects, blobs, device, state: RwLock::new(State::default()), warnings: Mutex::new(Vec::new()) };
+        let vault = Vault { dir: dir.to_path_buf(), keyfile: Mutex::new(keyfile), dek, objects, blobs, device, state: RwLock::new(State::default()), warnings: Mutex::new(Vec::new()), writer: Mutex::new(()) };
         vault.reload()?;
         Ok(vault)
     }
@@ -128,6 +131,11 @@ impl Vault {
         *self.state_mut()? = st;
         *self.warnings.lock().map_err(|_| Error::Locked)? = bad.into_iter().map(|b| format!("could not open {b}")).collect();
         Ok(())
+    }
+
+    /// The single-writer lock. Not re-entrant: never call `change::apply` while holding it.
+    pub(crate) fn write_guard(&self) -> Result<MutexGuard<'_, ()>> {
+        self.writer.lock().map_err(|_| Error::Corrupt("the write lock was poisoned".into()))
     }
 
     pub fn state(&self) -> Result<RwLockReadGuard<'_, State>> {

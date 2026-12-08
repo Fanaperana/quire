@@ -162,8 +162,8 @@ fn tools(scope: &Scope) -> Vec<Value> {
                 "inputSchema": schema(json!({ "title": { "type": "string" }, "body": { "type": "string", "description": "Markdown" }, "parent_id": { "type": "string" }, "kind": { "type": "string", "enum": ["page", "database"] } }), &["title"]) }),
             json!({ "name": "update_page", "description": "Change a page's title, body or tags. 'body' replaces the text; 'append' adds Markdown at the end; 'tags' replaces the page's tags (lowercase words such as finance or q1-launch).",
                 "inputSchema": schema(json!({ "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "append": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }), &["id"]) }),
-            json!({ "name": "set_task", "description": "Tick or untick a checklist task. 'line' comes from list_tasks.",
-                "inputSchema": schema(json!({ "page_id": { "type": "string" }, "line": { "type": "integer" }, "done": { "type": "boolean" } }), &["page_id", "line", "done"]) }),
+            json!({ "name": "set_task", "description": "Tick or untick a checklist task. 'line' and 'text' come from list_tasks; with 'text' the task is found even after the page changed, and a task that is gone is refused.",
+                "inputSchema": schema(json!({ "page_id": { "type": "string" }, "line": { "type": "integer" }, "text": { "type": "string" }, "done": { "type": "boolean" } }), &["page_id", "line", "done"]) }),
             json!({ "name": "add_row", "description": "Add a row to a database. 'properties' maps column names to values: text, number, option name, a list of option names, YYYY-MM-DD, or true/false. New option names are added to the column.",
                 "inputSchema": schema(json!({ "database_id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "properties": { "type": "object" } }), &["database_id", "title"]) }),
             json!({ "name": "update_row", "description": "Set properties of a database row by column name (null clears one).",
@@ -350,7 +350,7 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
             let p = visible(&*vault.state().map_err(e)?, scope, arg(a, "page_id").unwrap_or_default())?;
             let line = a.get("line").and_then(Value::as_u64).ok_or("line is required")? as usize;
             let done = a.get("done").and_then(Value::as_bool).ok_or("done is required")?;
-            apply(Change::SetTask { page: p.id, line, done })?;
+            apply(Change::SetTask { page: p.id, line, done, text: a.get("text").and_then(Value::as_str).map(String::from) })?;
             Ok(json!({ "done": done }))
         }
         "add_row" if scope.write => {

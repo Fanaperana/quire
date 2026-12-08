@@ -86,6 +86,29 @@ pub fn extract(page: &str, title: &str, body: &str) -> Vec<Task> {
     out
 }
 
+/// The line of the checklist item the caller means. Without `text` that is `line` itself. With
+/// it, `line` when its item still has that text, else the nearest item with that text; an item
+/// that is gone is refused.
+pub fn locate(body: &str, line: usize, text: Option<&str>) -> Result<usize> {
+    let Some(want) = text.map(str::trim) else { return Ok(line) };
+    let gone = || Error::Invalid("that task changed or is gone; reload and try again".into());
+    let mut best: Option<usize> = None;
+    let mut fence = false;
+    for (i, l) in body.split('\n').enumerate() {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+            continue;
+        }
+        if fence || !parse_line(l.trim_end_matches('\r')).is_some_and(|(_, _, t)| t == want) {
+            continue;
+        }
+        if best.is_none_or(|b| i.abs_diff(line) < b.abs_diff(line)) {
+            best = Some(i);
+        }
+    }
+    best.ok_or_else(gone)
+}
+
 /// Set the box on `line`. Refuses a line that is not a checklist item (the body changed).
 pub fn set_done(body: &str, line: usize, done: bool) -> Result<String> {
     let mut lines: Vec<String> = body.split('\n').map(String::from).collect();
