@@ -1,7 +1,7 @@
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { cn } from '@/lib/utils';
-import { Button, Empty, Kbd, Tip } from './ui';
+import { Button, Checkbox, Empty, Kbd, Tip } from './ui';
 
 export interface Column<T> {
   id: string;
@@ -122,7 +122,7 @@ export function DataTable<T extends { id: string }>({
     >
       {onSelect && (
         <div className="flex h-full items-center justify-center" onClick={(e) => e.stopPropagation()}>
-          <input type="checkbox" aria-label="Select" checked={selected?.has(r.id) ?? false} onChange={() => toggle(r.id)} className="size-3.5 accent-[var(--signal)]" />
+          <Checkbox aria-label="Select" checked={selected?.has(r.id) ?? false} onCheckedChange={() => toggle(r.id)} />
         </div>
       )}
       {cols.map((c, ci) => (
@@ -140,13 +140,7 @@ export function DataTable<T extends { id: string }>({
       <div className="sticky top-0 z-10 grid h-8 items-center border-b border-border bg-background text-[12px] text-muted-foreground" style={grid} role="row">
         {onSelect && (
           <div className="flex h-full items-center justify-center">
-            <input
-              type="checkbox"
-              aria-label="Select all"
-              checked={allSelected}
-              onChange={() => onSelect(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
-              className="size-3.5 accent-[var(--signal)]"
-            />
+            <Checkbox aria-label="Select all" checked={allSelected} onCheckedChange={() => onSelect(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} />
           </div>
         )}
         {cols.map((c) => (

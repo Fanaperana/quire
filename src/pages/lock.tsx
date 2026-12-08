@@ -2,7 +2,7 @@
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { ArrowLeft, Copy, FolderOpen, KeyRound, Lock, NotebookPen, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Field, Input } from '@/components/ui';
+import { Button, Checkbox, Field, Input } from '@/components/ui';
 import { api, type VaultInfo, type Workspace } from '@/lib/api';
 import { useToast } from '@/lib/toast';
 import { message, relative, shortPath } from '@/lib/utils';
@@ -226,8 +226,8 @@ function Create({ onBack, onCreated }: { onBack(): void; onCreated(key: string, 
         <Field label="Passphrase again">
           <Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
         </Field>
-        <label className="flex items-start gap-2 text-[13px]">
-          <input type="checkbox" checked={example} onChange={(e) => setExample(e.target.checked)} className="mt-0.5 size-4 accent-[var(--signal)]" />
+        <label className="flex cursor-pointer items-start gap-2 text-[13px]">
+          <Checkbox checked={example} onCheckedChange={setExample} className="mt-0.5" aria-label="Add an example workspace" />
           <span>
             Add an example workspace
             <span className="block text-[12px] text-faint">A project with a database, board, calendar, meeting notes and tasks. Delete it any time.</span>
@@ -264,7 +264,7 @@ function Recovery({ recoveryKey, onDone }: { recoveryKey: string; onDone(): void
         <TriangleAlert className="mt-px size-4 shrink-0" /> Without the passphrase or this key, nobody can open the vault, and there is no reset.
       </div>
       <label className="mb-3 flex items-center gap-2 text-[13px]">
-        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-4 accent-[var(--signal)]" />I saved the recovery key
+        <Checkbox checked={saved} onCheckedChange={setSaved} aria-label="I saved the recovery key" />I saved the recovery key
       </label>
       <Button variant="primary" size="md" className="w-full" disabled={!saved} onClick={onDone}>
         Open the vault

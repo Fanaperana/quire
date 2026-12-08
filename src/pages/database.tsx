@@ -8,7 +8,7 @@ import { RowContextMenu, RowMenuButton } from '@/components/row-menu';
 import { DropdownMenu } from 'radix-ui';
 import { useMemo, useState } from 'react';
 import { KIND_ICON, KIND_LABEL, PropEditor, PropValueView } from '@/components/props';
-import { Button, Empty, Input, Pill, Select } from '@/components/ui';
+import { Button, Checkbox, Empty, Input, Pill, Select } from '@/components/ui';
 import { api, type DbView, type Page, type PropDef, type PropKind, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
@@ -166,7 +166,6 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
     const id = `c${Date.now().toString(36)}`;
     setSchema([...db.schema, { id, name: `Column ${db.schema.length + 1}`, kind: 'text', options: [] }]);
   };
-  const box = 'size-3.5 cursor-pointer accent-[var(--signal)]';
   return (
     <div className="relative">
       {chosen.length > 0 && (
@@ -186,9 +185,9 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
     <div className="overflow-x-auto overflow-y-hidden rounded-lg border border-border">
       <div className="min-w-fit">
         <div className="grid h-8 items-center border-b border-border bg-muted/60 text-[12px] text-muted-foreground" style={{ gridTemplateColumns: cols }}>
-          <label className="flex h-8 items-center justify-center" title={allOn ? 'Select none' : 'Select all rows'}>
-            <input type="checkbox" aria-label="Select all rows" className={box} checked={allOn} onChange={() => setSelected(allOn ? new Set() : new Set(rows.map((r) => r.id)))} />
-          </label>
+          <div className="flex h-8 items-center justify-center" title={allOn ? 'Select none' : 'Select all rows'}>
+            <Checkbox aria-label="Select all rows" checked={allOn ? true : chosen.length ? 'indeterminate' : false} onCheckedChange={() => setSelected(allOn || chosen.length ? new Set() : new Set(rows.map((r) => r.id)))} />
+          </div>
           <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
           {visible.map((c) => (
             <ColumnHeader key={c.id} col={c} index={db.schema.indexOf(c)} db={db} sort={view.sort?.prop === c.id ? view.sort : null} setView={setView} setSchema={setSchema} />
@@ -200,15 +199,14 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
         {rows.map((r) => (
           <RowContextMenu key={r.id} row={r}>
             <div className={cn('group grid min-h-8 items-center border-b border-border text-[13px] last:border-b-0 hover:bg-hover/50', selected.has(r.id) && 'bg-signal-soft hover:bg-signal-soft')} style={{ gridTemplateColumns: cols }}>
-              <label className="flex h-8 items-center justify-center">
-                <input
-                  type="checkbox"
+              <div className="flex h-8 items-center justify-center">
+                <Checkbox
                   aria-label={`Select ${r.title || 'Untitled'}`}
-                  className={cn(box, !selected.has(r.id) && !chosen.length && 'opacity-0 group-hover:opacity-100 focus:opacity-100')}
+                  className={cn(!selected.has(r.id) && !chosen.length && 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100')}
                   checked={selected.has(r.id)}
-                  onChange={() => toggle(r.id)}
+                  onCheckedChange={() => toggle(r.id)}
                 />
-              </label>
+              </div>
               <div className="flex h-8 min-w-0 items-center gap-1 pr-1">
                 <PageIcon icon={r.icon} className="size-4" />
                 <TitleCell row={r} onCommit={(title) => void change({ op: 'update_page', id: r.id, patch: { title } })} />

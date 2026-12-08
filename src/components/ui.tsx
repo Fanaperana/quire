@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Check, ChevronDown, X, type LucideIcon } from 'lucide-react';
-import { Dialog as D, Select as S, Tooltip as T } from 'radix-ui';
+import { Check, ChevronDown, Minus, X, type LucideIcon } from 'lucide-react';
+import { Checkbox as CB, Dialog as D, Select as S, Tooltip as T } from 'radix-ui';
 import { Children, forwardRef, isValidElement, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode, type TextareaHTMLAttributes } from 'react';
 export type Tone = 'gray' | 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'pink' | 'teal' | 'signal';
 import { cn } from '@/lib/utils';
@@ -114,6 +114,27 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
     <kbd className={cn('inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-border bg-card px-1 font-sans text-[10.5px] font-medium text-muted-foreground', className)}>
       {children}
     </kbd>
+  );
+}
+
+/** shadcn Checkbox (Radix): 16 px box, signal when checked, a minus for "some selected". */
+export function Checkbox({ checked, onCheckedChange, className, disabled, id, 'aria-label': ariaLabel }: { checked: boolean | 'indeterminate'; onCheckedChange(v: boolean): void; className?: string; disabled?: boolean; id?: string; 'aria-label'?: string }) {
+  return (
+    <CB.Root
+      id={id}
+      aria-label={ariaLabel}
+      checked={checked}
+      disabled={disabled}
+      onCheckedChange={(v) => onCheckedChange(v === true)}
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        'peer flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input bg-card shadow-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50',
+        'data-[state=checked]:border-signal data-[state=checked]:bg-signal data-[state=checked]:text-white data-[state=indeterminate]:border-signal data-[state=indeterminate]:bg-signal data-[state=indeterminate]:text-white dark:data-[state=checked]:text-[oklch(0.18_0.01_60)] dark:data-[state=indeterminate]:text-[oklch(0.18_0.01_60)]',
+        className,
+      )}
+    >
+      <CB.Indicator className="flex items-center justify-center">{checked === 'indeterminate' ? <Minus className="size-3" strokeWidth={3} /> : <Check className="size-3" strokeWidth={3} />}</CB.Indicator>
+    </CB.Root>
   );
 }
 
