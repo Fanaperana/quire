@@ -33,6 +33,8 @@ export interface DbView {
   calcs?: Record<string, string>;
   /** The date column the calendar uses. */
   date_prop?: string;
+  /** Column widths in px by column id ('title' for Name). */
+  widths?: Record<string, number>;
 }
 
 export interface Page {

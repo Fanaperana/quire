@@ -1,21 +1,21 @@
 // A database: rows are pages with properties. Table (inline editing, totals), board (drag
 // between groups), list and calendar layouts; filters, sorting and hidden columns. Columns can
 // be added, renamed, retyped, moved and deleted. Shown on its own page or inline in another.
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Calendar, Columns3, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, Calendar, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
 import { applyFilters, calc, calcsFor, FilterButton, PropertiesButton, type Calc } from '@/components/db-tools';
 import { MonthCalendar } from '@/components/month-calendar';
+import { ColumnHeader, ResizeHandle } from '@/components/db-column';
 import { RowContextMenu, RowMenuButton } from '@/components/row-menu';
 import { DropdownMenu } from 'radix-ui';
 import { useMemo, useState } from 'react';
-import { KIND_ICON, KIND_LABEL, PropEditor, PropValueView } from '@/components/props';
+import { PropEditor, PropValueView } from '@/components/props';
 import { Button, Checkbox, Empty, Input, Pill, Select } from '@/components/ui';
-import { api, type DbView, type Page, type PropDef, type PropKind, type PropValue, type SelectOption } from '@/lib/api';
+import { api, type DbView, type Page, type PropDef, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
 import { cn, message } from '@/lib/utils';
 
-const KINDS: PropKind[] = ['text', 'number', 'select', 'multi_select', 'status', 'date', 'checkbox', 'person', 'url'];
 
 function compare(a: PropValue | undefined, b: PropValue | undefined): number {
   const empty = (v: PropValue | undefined) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -139,7 +139,9 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
   const toast = useToast();
   const hidden = new Set(view.hidden ?? []);
   const visible = db.schema.filter((c) => !hidden.has(c.id));
-  const cols = `32px minmax(240px,1.6fr) ${visible.map((c) => (c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
+  // Saved widths win; while a column is dragged its CSS variable gives live feedback.
+  const width = (id: string, fallback: string) => `var(--col-${id}, ${view.widths?.[id] ? `${view.widths[id]}px` : fallback})`;
+  const cols = `32px ${width('title', 'minmax(240px,1.6fr)')} ${visible.map((c) => width(c.id, c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Rows that left the view (filtered, deleted) leave the selection too.
   const chosen = rows.filter((r) => selected.has(r.id));
@@ -183,14 +185,17 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
         </div>
       )}
     <div className="overflow-x-auto overflow-y-hidden rounded-lg border border-border">
-      <div className="min-w-fit">
+      <div className="min-w-fit" data-db-table>
         <div className="grid h-8 items-center border-b border-border bg-muted/60 text-[12px] text-muted-foreground" style={{ gridTemplateColumns: cols }}>
           <div className="flex h-8 items-center justify-center" title={allOn ? 'Select none' : 'Select all rows'}>
             <Checkbox aria-label="Select all rows" checked={allOn ? true : chosen.length ? 'indeterminate' : false} onCheckedChange={() => setSelected(allOn || chosen.length ? new Set() : new Set(rows.map((r) => r.id)))} />
           </div>
-          <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
+          <div className="relative flex h-8 min-w-0">
+            <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
+            <ResizeHandle id="title" view={view} setView={setView} />
+          </div>
           {visible.map((c) => (
-            <ColumnHeader key={c.id} col={c} index={db.schema.indexOf(c)} db={db} sort={view.sort?.prop === c.id ? view.sort : null} setView={setView} setSchema={setSchema} />
+            <ColumnHeader key={c.id} col={c} index={db.schema.indexOf(c)} db={db} rows={rows} sort={view.sort?.prop === c.id ? view.sort : null} view={view} setView={setView} setSchema={setSchema} />
           ))}
           <button aria-label="Add a column" title="Add a column" onClick={addColumn} className="flex h-8 items-center justify-center border-l border-border hover:bg-hover">
             <Plus className="size-3.5" />
@@ -334,76 +339,6 @@ function HeaderCell({ label, icon: Icon, sort, onSort }: { label: string; icon: 
       <span className="truncate">{label}</span>
       {sort && (sort.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
     </button>
-  );
-}
-
-function ColumnHeader({ col, index, db, sort, setView, setSchema }: { col: PropDef; index: number; db: Page; sort: { desc: boolean } | null; setView(p: Partial<DbView>): void; setSchema(s: PropDef[]): void }) {
-  const [name, setName] = useState(col.name);
-  const Icon = KIND_ICON[col.kind];
-  const item = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
-  const update = (patch: Partial<PropDef>) => setSchema(db.schema.map((c) => (c.id === col.id ? { ...c, ...patch } : c)));
-  const move = (d: -1 | 1) => {
-    const s = [...db.schema];
-    const j = index + d;
-    if (j < 0 || j >= s.length) return;
-    [s[index], s[j]] = [s[j]!, s[index]!];
-    setSchema(s);
-  };
-  return (
-    <DropdownMenu.Root onOpenChange={(o) => !o && name.trim() && name !== col.name && update({ name: name.trim() })}>
-      <DropdownMenu.Trigger className="flex h-8 min-w-0 items-center gap-1.5 border-l border-border px-3 text-left outline-none hover:bg-hover data-[state=open]:bg-hover">
-        <Icon className="size-3.5 shrink-0" />
-        <span className="truncate">{col.name}</span>
-        {sort && (sort.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={2} className="z-50 w-56 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg animate-in fade-in">
-          <input
-            aria-label="Column name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Enter' && name.trim()) update({ name: name.trim() });
-            }}
-            className="mb-1 h-8 w-full rounded-md border border-input bg-card px-2 outline-none focus:border-ring"
-          />
-          <DropdownMenu.Sub>
-            <DropdownMenu.SubTrigger className={item}>
-              <Columns3 /> Type: {KIND_LABEL[col.kind]}
-            </DropdownMenu.SubTrigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.SubContent sideOffset={4} className="z-50 w-44 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg">
-                {KINDS.map((k) => {
-                  const KI = KIND_ICON[k];
-                  return (
-                    <DropdownMenu.Item key={k} className={item} onSelect={() => update({ kind: k })}>
-                      <KI /> {KIND_LABEL[k]}
-                    </DropdownMenu.Item>
-                  );
-                })}
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Sub>
-          <DropdownMenu.Item className={item} onSelect={() => setView({ sort: { prop: col.id, desc: false } })}>
-            <ArrowUp /> Sort ascending
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={item} onSelect={() => setView({ sort: { prop: col.id, desc: true } })}>
-            <ArrowDown /> Sort descending
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={item} disabled={index === 0} onSelect={() => move(-1)}>
-            <ArrowLeft /> Move left
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={item} disabled={index === db.schema.length - 1} onSelect={() => move(1)}>
-            <ArrowRight /> Move right
-          </DropdownMenu.Item>
-          <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => setSchema(db.schema.filter((c) => c.id !== col.id))}>
-            <Trash2 /> Delete column
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
   );
 }
 
