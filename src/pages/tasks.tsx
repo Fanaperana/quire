@@ -1,10 +1,11 @@
 // Every task in the vault: checklist items from any page and database rows with a status and a
 // date. Grouped by when they are due.
 import { CalendarArrowUp, CalendarClock, CalendarX, CheckCircle2, Circle, ListTodo, Maximize2, PanelRight } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActionContextMenu, type MenuAction } from '@/components/action-menu';
 import { plainText } from '@/components/editor/links';
 import { PageFrame } from '@/components/shell';
+import { renderRows, useVirtualRows } from '@/components/virtual-rows';
 import { Button, Empty, Input, Pill, SectionLabel, TagPill } from '@/components/ui';
 import { api, type Task } from '@/lib/api';
 import { useApp } from '@/lib/store';
@@ -152,6 +153,17 @@ export function TasksScreen() {
 
   const open = (tasks ?? []).filter((t) => !t.done).length;
 
+  // One flat list of group headings and tasks, so thousands of tasks render as a window of rows.
+  const items = useMemo(() => groups.flatMap((g, gi) => [{ head: g, first: gi === 0 } as const, ...g.items.map((t) => ({ task: t }) as const)]), [groups]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [margin, setMargin] = useState(0);
+  useLayoutEffect(() => {
+    if (list.current && scroller.current) setMargin(list.current.getBoundingClientRect().top - scroller.current.getBoundingClientRect().top + scroller.current.scrollTop);
+  }, [items.length > 0]);
+  // Rows are 32 px plus the 1 px gap; a heading is 28 px, plus 16 px above all but the first.
+  const virtual = useVirtualRows({ count: items.length, scroll: scroller, margin, estimate: (i) => { const it = items[i]; return it && 'head' in it ? (it.first ? 28 : 44) : 33; } });
+
   return (
     <PageFrame
       title="Tasks"
@@ -166,7 +178,7 @@ export function TasksScreen() {
         </>
       }
     >
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         {tasks === null ? (
           <div className="text-[13px] text-faint">Loading…</div>
         ) : groups.length === 0 ? (
@@ -180,19 +192,26 @@ export function TasksScreen() {
             </Empty>
           )
         ) : (
-          <div className="mx-auto max-w-[900px] space-y-4">
-            {groups.map((g) => (
-              <section key={g.label}>
-                <SectionLabel right={<span className="tabular-nums">{g.items.length}</span>}>
-                  <span className={cn(g.label === 'Overdue' && 'text-red', g.label === 'Today' && 'text-amber')}>{g.label}</span>
-                </SectionLabel>
-                <div className="space-y-px">
-                  {g.items.map((t) => (
-                    <TaskRow key={`${t.page}:${t.line ?? 'row'}`} t={t} />
-                  ))}
+          <div ref={list} className="mx-auto max-w-[900px]">
+            {renderRows(virtual, (i) => {
+              const it = items[i]!;
+              if ('head' in it) {
+                const g = it.head;
+                return (
+                  <div key={`h:${g.label}`} ref={virtual.measure} data-index={i} className={cn(!it.first && 'pt-4')}>
+                    <SectionLabel right={<span className="tabular-nums">{g.items.length}</span>}>
+                      <span className={cn(g.label === 'Overdue' && 'text-red', g.label === 'Today' && 'text-amber')}>{g.label}</span>
+                    </SectionLabel>
+                  </div>
+                );
+              }
+              const t = it.task;
+              return (
+                <div key={`${t.page}:${t.line ?? 'row'}`} ref={virtual.measure} data-index={i} className="pb-px">
+                  <TaskRow t={t} />
                 </div>
-              </section>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

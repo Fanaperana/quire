@@ -86,12 +86,15 @@ function Breadcrumbs({ path }: { path: PageSummary[] }) {
 }
 
 const NO_LINKS: PageLinks = { backlinks: [], children: [] };
+/** Backlinks shown before "Show all": a page linked from thousands of pages opens at once. */
+const LINKS_SHOWN = 50;
 
 function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mode: PageMode }) {
   const { page } = view;
   const { change, go, tree, newPage, refresh, openPeek, closePeek } = useApp();
   const peek = mode === 'peek';
   const root = useRef<HTMLDivElement>(null);
+  const [allLinks, setAllLinks] = useState(false);
   const [hover, setHover] = useState<{ id: string; rect: DOMRect } | null>(null);
   const hideTimer = useRef<number | null>(null);
   /** Open a page linked from this one: in the side peek, or full page with Ctrl/⌘. */
@@ -384,7 +387,7 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
                 <section>
                   <SectionLabel right={<span className="tabular-nums">{links.backlinks.length}</span>}>Linked from</SectionLabel>
                   <div className="space-y-px">
-                    {links.backlinks.map((b) => (
+                    {(allLinks ? links.backlinks : links.backlinks.slice(0, LINKS_SHOWN)).map((b) => (
                       <PageHover key={b.id} id={b.id}>
                         <PageContextMenu page={b}>
                         <button onClick={clickPage(b.id)} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
@@ -395,6 +398,11 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
                         </PageContextMenu>
                       </PageHover>
                     ))}
+                    {!allLinks && links.backlinks.length > LINKS_SHOWN && (
+                      <button onClick={() => setAllLinks(true)} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
+                        Show all {links.backlinks.length.toLocaleString()}
+                      </button>
+                    )}
                   </div>
                 </section>
               )}

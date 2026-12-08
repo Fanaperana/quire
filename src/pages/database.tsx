@@ -17,6 +17,7 @@ import { PageIcon, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
 import { cn, message } from '@/lib/utils';
+import { renderRows, useVirtualRows } from '@/components/virtual-rows';
 
 
 function compare(a: PropValue | undefined, b: PropValue | undefined): number {
@@ -176,7 +177,10 @@ function Table({ db, rows, all, inline, view, setView, setSchema, setOptions, se
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const freeze: Freeze = { cols: Math.min(view.freeze_cols ?? 0, visible.length + 1), rows: Math.min(view.freeze_rows ?? 0, rows.length) };
   const box = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const offsets = useFreezeOffsets(box, freeze, [rows.length, cols]);
+  // Rows are 32 px plus a 1 px border; the header (32 px) sits above them in the scroll box.
+  const virtual = useVirtualRows({ count: rows.length, scroll: scroller, estimate: () => 33, margin: 32, pinned: freeze.rows });
   const fc = (i: number) => frozenCell(i, freeze, offsets);
   /** "Freeze up to here" for grid track `track` (1 = Name), or "Unfreeze" when it is the edge. */
   const colFreeze = (track: number) => ({ frozen: freeze.cols === track, toggle: () => setView({ freeze_cols: freeze.cols === track ? 0 : track }) });
@@ -227,7 +231,7 @@ function Table({ db, rows, all, inline, view, setView, setSchema, setOptions, se
         </div>
       )}
     {/* One scroll box for both directions, so the header and frozen rows and columns can stick. */}
-    <div className={cn('overflow-auto overscroll-contain rounded-lg border border-border', inline ? 'max-h-[70vh]' : 'max-h-[calc(100vh-13rem)]')}>
+    <div ref={scroller} className={cn('overflow-auto overscroll-contain rounded-lg border border-border', inline ? 'max-h-[70vh]' : 'max-h-[calc(100vh-13rem)]')}>
       <div ref={box} className="relative min-w-fit" data-db-table>
         <div data-db-head className="db-fz sticky top-0 z-30 grid h-8 items-center border-b border-border text-[12px] text-muted-foreground [--tint:color-mix(in_oklab,var(--muted)_75%,transparent)]" style={{ gridTemplateColumns: cols }}>
           <div {...fc(0)} className={cn('flex h-8 items-center justify-center', fc(0).className)} title={allOn ? 'Select none' : 'Select all rows'}>
@@ -244,11 +248,14 @@ function Table({ db, rows, all, inline, view, setView, setSchema, setOptions, se
             <Plus className="size-3.5" />
           </button>
         </div>
-        {rows.map((r, i) => {
+        {renderRows(virtual, (i) => {
+          const r = rows[i]!;
           const fr = frozenRow(i, freeze, offsets);
           return (
           <RowContextMenu key={r.id} row={r} extra={rowActions(i)}>
             <div
+              ref={virtual.measure}
+              data-index={i}
               data-db-row
               className={cn(
                 'group grid min-h-8 items-center border-b border-border bg-[var(--tint)] text-[13px] last:border-b-0 [--tint:transparent] hover:[--tint:color-mix(in_oklab,var(--hover)_50%,transparent)]',

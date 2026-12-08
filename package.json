@@ -32,6 +32,7 @@
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.3",
     "@markdoc/markdoc": "^0.7.0",
+    "@tanstack/react-virtual": "^3.14",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-opener": "^2",
