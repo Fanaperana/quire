@@ -1,0 +1,132 @@
+# Quire
+
+Encrypted, local-first notes, docs and project management in one desktop app. Pages nest inside
+pages like Notion, the editor is Markdown with live preview like Obsidian (CodeMirror 6 +
+Markdoc), and any page can be a database shown as a table, board or list. Every checklist item in
+every page is a task. The whole workspace lives in an encrypted vault folder on your computer, and
+agents such as Claude Code can read and write it through a local MCP server with scoped tokens.
+
+It is for one person who keeps secrets next to their notes (accounts, plans, documents) and wants
+Notion's structure without giving the text to a cloud.
+
+![A page in the editor, light theme](docs/screenshots/page-light.png)
+![A project database as a board, dark theme](docs/screenshots/board-dark.png)
+
+## Features
+
+- **Pages in pages.** A sidebar tree you can drag to reorder or nest, favorites, duplicate, trash
+  with restore, and delete for good.
+- **Editor.** Markdown that formats as you type; the marks show only on the line you are editing.
+  `/` opens a block menu (headings, lists, checklists, code, tables, callouts, a new sub-page, a
+  new database, attach a file). `[[` links another page and can create one; links show as chips and
+  each page lists the pages that link to it. Markdoc `{% callout %}` blocks render in place.
+- **Tasks.** `- [ ] Pay rent @2026-12-31 !high #home` anywhere is a task with a due date,
+  priority and tag. The Tasks view groups every task in the vault by Overdue, Today, Next 7 days,
+  Later and No date. Ticking it there edits the page.
+- **Databases.** Typed columns (text, number, select, multi-select, status, date, checkbox,
+  person, URL). Table with inline editing, sorting, and column rename, retype, move and delete;
+  a board grouped by status or select with drag between lanes; a list. Each row is a page with its
+  own properties and text. Rows with a status and a date also show in Tasks.
+- **Files.** Paste, drop or attach files; images show inline. They are encrypted into the vault and
+  served to the window from memory, never written to disk in plaintext. "Save a copy…" exports one.
+- **Search.** Ctrl/⌘ K searches titles and text and runs commands.
+- **Agents (MCP).** Settings → Agents runs an MCP server on `127.0.0.1:47834`. Each token is
+  limited to one page and everything under it (or the whole vault), read-only or read-write. Pages
+  outside a token's scope do not exist for that agent. Changes by agents go through the same change
+  log and show in the activity list with the token's name, and the open window refreshes.
+- **Security.** Passphrase plus a recovery key shown once, auto-lock after idle time, change the
+  passphrase, and an encrypted activity log.
+
+## How the vault is stored
+
+A vault is a folder:
+
+| Path | What it holds |
+| --- | --- |
+| `vault.json` | Vault name and id, Argon2id settings, and the data key wrapped twice (passphrase, recovery key). The only plaintext file. |
+| `objects/ab/<hash>` | One file per page or attachment record, XChaCha20-Poly1305. The file name is a keyed hash of the page id, so names reveal nothing. |
+| `blobs/ab/<hash>` | Attachment bytes, encrypted and content-addressed. |
+| `local/` | This device only: device id, encrypted activity log, sealed agent token hashes. |
+
+The crypto is the same scheme as [Dossier](https://github.com/Fanaperana/dossier) (Argon2id at
+64 MiB, 3 passes; BLAKE3-derived sub-keys; the object name is the AAD, so files cannot be swapped).
+Measured on the test vault used for the screenshots: no title, page text, file name or token name
+appears in any file of the folder (checked with `grep -r`).
+
+One file per page keeps the folder friendly to backups and file sync. Groundwork for a self-hosted
+cloud is in the repo but not in the app yet: `crates/core/src/sync.rs` (folder and server remotes,
+compare-and-swap writes, conflict copies) and `crates/server` (a server that stores only
+ciphertext). Both are tested; neither has UI.
+
+## Requirements
+
+- Rust 1.85 or newer (edition 2024), with the platform's C toolchain
+- Node 20+ and pnpm 10
+- Tauri v2 system dependencies: <https://v2.tauri.app/start/prerequisites/>
+
+Windows, macOS and Linux are the targets. It has been built and tested on Windows 11 only so far.
+
+## Run
+
+```bash
+pnpm install
+pnpm tauri dev
+```
+
+Build an installer with `pnpm build:app`.
+
+For UI tests driven by an agent, `pnpm dev:app` adds the debug-only Tauri MCP bridge
+(`tauri-plugin-mcp-bridge`, 127.0.0.1 only, never in release builds).
+
+### Connect Claude Code
+
+Settings → Agents → New token…, pick the pages and the access, then run the command the dialog
+shows:
+
+```bash
+claude mcp add --transport http quire http://127.0.0.1:47834/mcp --header "Authorization: Bearer qk_…"
+```
+
+Tools: `search_pages`, `list_pages`, `read_page`, `list_tasks`, and with write access
+`create_page`, `update_page` (replace or append), `set_task`, `add_row`, `update_row` (by column
+name), `trash_page`. The server answers only while the vault is unlocked.
+
+## Tests
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+pnpm typecheck
+```
+
+36 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
+search and backlinks, agent token scopes, every MCP tool, and two devices syncing through a folder
+and through a live server. The UI was tested by hand through the Tauri MCP bridge: creating,
+unlocking (passphrase and recovery key), editing, `/` and `[[`, ticking tasks, databases (table,
+board drag, row pages), attachments, trash, search, agent tokens and auto-lock.
+
+## Layout
+
+```
+crates/core     all logic: crypto, vault, change log, queries, tasks, tokens, sync
+crates/mcp      the MCP server for agents (axum, 127.0.0.1)
+crates/server   sync server for a later self-hosted cloud (not used by the app yet)
+src-tauri       thin Tauri shell: commands, quire:// protocol for attachments, auto-lock
+src             React 19 + Tailwind 4 UI (sparse-skills `ui` style)
+  components/editor   CodeMirror 6 live preview, Markdoc blocks, links
+  pages               home, page, database, tasks, trash, settings, lock
+```
+
+## Known limits
+
+- One window, one vault open at a time.
+- No version history or undo across sessions yet (undo works inside the editor).
+- No cloud sync in the app yet; see above.
+- Search is a plain word match over titles and text, held in memory after unlock; fine for
+  thousands of pages, not measured beyond that.
+- The editor's `/` and `[[` menus need a real keyboard; they were tested through `insertText`.
+- PDFs preview through the web view's built-in viewer; other file types export only.
+
+## License
+
+MIT
