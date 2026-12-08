@@ -1,5 +1,5 @@
 import { Command } from 'cmdk';
-import { Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Star, Trash2 } from 'lucide-react';
+import { CalendarDays, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
@@ -9,6 +9,7 @@ import { api, type Hit, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
 import { modKey, plural } from '@/lib/utils';
+import { CalendarScreen } from '@/pages/calendar';
 import { HomeScreen } from '@/pages/home';
 import { LockScreen } from '@/pages/lock';
 import { PageScreen } from '@/pages/page';
@@ -42,6 +43,7 @@ function Main() {
       {route.name === 'home' && <HomeScreen />}
       {route.name === 'page' && <PageScreen id={route.id} />}
       {route.name === 'tasks' && <TasksScreen />}
+      {route.name === 'calendar' && <CalendarScreen />}
       {route.name === 'trash' && <TrashScreen />}
       {route.name === 'settings' && <SettingsScreen />}
     </ErrorBoundary>
@@ -49,7 +51,7 @@ function Main() {
 }
 
 function Shell() {
-  const { info, tree, route, go, back, newPage, lock } = useApp();
+  const { info, tree, route, go, back, newPage, lock, refresh } = useApp();
   const [palette, setPalette] = useState(false);
   const tasks = useTasks();
   const open = (tasks ?? []).filter((t) => !t.done).length;
@@ -78,6 +80,18 @@ function Shell() {
     { id: 'new-db', keywords: 'new database project table board kanban', label: 'New database', icon: Database, run: () => void newPage(null, 'database', 'Projects') },
     { id: 'home', keywords: 'home dashboard', label: 'Go to Home', icon: Home, run: () => go({ name: 'home' }) },
     { id: 'tasks', keywords: 'tasks todo checklist due', label: 'Go to Tasks', icon: ListTodo, run: () => go({ name: 'tasks' }) },
+    { id: 'calendar', keywords: 'calendar month schedule dates', label: 'Go to Calendar', icon: CalendarDays, run: () => go({ name: 'calendar' }) },
+    {
+      id: 'example',
+      keywords: 'example sample template demo workflow',
+      label: 'Add the example workspace',
+      icon: Sparkles,
+      run: () =>
+        void api.seedExample().then(
+          (id) => (refresh(), go({ name: 'page', id })),
+          () => {},
+        ),
+    },
     { id: 'trash', keywords: 'trash deleted restore', label: 'Go to Trash', icon: Trash2, run: () => go({ name: 'trash' }) },
     { id: 'settings', keywords: 'settings passphrase theme preferences', label: 'Settings', icon: Settings, run: () => go({ name: 'settings' }) },
     { id: 'lock', keywords: 'lock close vault', label: 'Lock the vault', icon: Lock, run: lock },
@@ -102,6 +116,7 @@ function Shell() {
           <div className="mt-px space-y-px">
             <NavItem icon={<Home />} label="Home" active={route.name === 'home'} onClick={() => go({ name: 'home' })} />
             <NavItem icon={<ListTodo />} label="Tasks" count={open} active={route.name === 'tasks'} onClick={() => go({ name: 'tasks' })} />
+            <NavItem icon={<CalendarDays />} label="Calendar" active={route.name === 'calendar'} onClick={() => go({ name: 'calendar' })} />
             <NavItem icon={<Settings />} label="Settings" active={route.name === 'settings'} onClick={() => go({ name: 'settings' })} />
           </div>
         }

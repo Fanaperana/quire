@@ -1,5 +1,5 @@
 // Home: what needs doing, what changed, and quick ways to start.
-import { AlarmClock, CalendarCheck, Database, FilePlus2, FileText, ListTodo, Star } from 'lucide-react';
+import { AlarmClock, CalendarCheck, Database, FilePlus2, FileText, ListTodo, Sparkles, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PageFrame, Stat } from '@/components/shell';
 import { Button, Empty, SectionLabel } from '@/components/ui';
@@ -15,7 +15,7 @@ function greeting() {
 }
 
 export function HomeScreen() {
-  const { info, tree, version, go, newPage } = useApp();
+  const { info, tree, version, go, newPage, refresh } = useApp();
   const tasks = useTasks();
   const [recent, setRecent] = useState<PageSummary[]>([]);
   useEffect(() => {
@@ -34,6 +34,11 @@ export function HomeScreen() {
       title={info.name}
       actions={
         <>
+          {!tree.some((p) => p.title.startsWith('Example:')) && (
+            <Button variant="ghost" size="sm" onClick={() => void api.seedExample().then((id) => (refresh(), go({ name: 'page', id })))}>
+              <Sparkles /> Add example
+            </Button>
+          )}
           <Button size="sm" onClick={() => void newPage(null, 'database', 'Projects')}>
             <Database /> New database
           </Button>
