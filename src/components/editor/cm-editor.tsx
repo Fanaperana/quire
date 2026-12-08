@@ -511,7 +511,7 @@ function linkSource(getCtx: () => Ctx) {
 }
 
 export type DbLayout = 'table' | 'board' | 'list' | 'calendar';
-export type SlashAction = { kind: 'attach'; at: number } | { kind: 'new-page'; title: string; at: number } | { kind: 'sub-database'; at: number } | { kind: 'inline-database'; at: number; layout: DbLayout };
+export type SlashAction = { kind: 'attach'; at: number } | { kind: 'new-page'; title: string; at: number } | { kind: 'sub-database'; at: number } | { kind: 'inline-database'; at: number; layout: DbLayout } | { kind: 'import-csv'; at: number };
 
 interface SlashItem {
   label: string;
@@ -520,7 +520,7 @@ interface SlashItem {
   insert?: string;
   /** Where the cursor goes inside `insert` (default: the end). */
   cursor?: number;
-  then?: 'link' | 'attach' | 'new-page' | 'sub-database' | 'inline-database';
+  then?: 'link' | 'attach' | 'new-page' | 'sub-database' | 'inline-database' | 'import-csv';
   layout?: DbLayout;
 }
 
@@ -547,6 +547,7 @@ const SLASH: SlashItem[] = [
   { label: 'Database: list', detail: 'rows', glyph: '☰', then: 'inline-database', layout: 'list' },
   { label: 'Database: calendar', detail: 'by date', glyph: '▣', then: 'inline-database', layout: 'calendar' },
   { label: 'Database: full page', detail: 'sub-page', glyph: '▤', then: 'sub-database' },
+  { label: 'Import CSV…', detail: 'as a database', glyph: '⇪', then: 'import-csv' },
   { label: 'Attach file…', detail: 'file', glyph: '⎘', then: 'attach' },
 ];
 
@@ -570,10 +571,10 @@ function slashSource(getCtx: () => Ctx) {
             // A pick can arrive twice (mousedown, then click): act only while the "/word" is
             // still there, so the second one does nothing.
             if (f < 0 || to > view.state.doc.length || view.state.doc.sliceString(f, f + 1) !== '/') return;
-            if (s.then === 'attach' || s.then === 'new-page' || s.then === 'sub-database' || s.then === 'inline-database') {
+            if (s.then === 'attach' || s.then === 'new-page' || s.then === 'sub-database' || s.then === 'inline-database' || s.then === 'import-csv') {
               view.dispatch({ changes: { from: f, to, insert: '' } });
               const at = f;
-              getCtx().onAction(s.then === 'attach' ? { kind: 'attach', at } : s.then === 'new-page' ? { kind: 'new-page', title: '', at } : s.then === 'inline-database' ? { kind: 'inline-database', at, layout: s.layout ?? 'table' } : { kind: 'sub-database', at });
+              getCtx().onAction(s.then === 'import-csv' ? { kind: 'import-csv', at } : s.then === 'attach' ? { kind: 'attach', at } : s.then === 'new-page' ? { kind: 'new-page', title: '', at } : s.then === 'inline-database' ? { kind: 'inline-database', at, layout: s.layout ?? 'table' } : { kind: 'sub-database', at });
               return;
             }
             const insert = s.label === 'Due date' ? `@${today()} ` : (s.insert ?? '');

@@ -9,6 +9,7 @@ import { Editor, type EditorHandle, type SlashAction } from '@/components/editor
 import type { LinkKind } from '@/components/editor/links';
 import { IconPicker } from '@/components/icon-picker';
 import { TagEditor } from '@/components/tag-editor';
+import { CsvImportDialog, pickCsv } from '@/components/csv-import';
 import { InlineDatabases } from '@/components/inline-database';
 import { FloatingPreview, PageHover } from '@/components/page-preview';
 import { PropEditor, PropRow } from '@/components/props';
@@ -96,6 +97,7 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
   const lastBody = useRef(page.body);
   const [assets, setAssets] = useState<AssetInfo[]>([]);
   const [viewing, setViewing] = useState<AssetInfo | null>(null);
+  const [csv, setCsv] = useState<{ path: string; at: number } | null>(null);
 
   const titles = useMemo(() => new Map(tree.map((p) => [p.title.toLowerCase(), p])), [tree]);
 
@@ -186,6 +188,11 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
 
   const runAction = async (a: SlashAction) => {
     if (a.kind === 'attach') return void attach(a.at);
+    if (a.kind === 'import-csv') {
+      const path = await pickCsv();
+      if (path) setCsv({ path, at: a.at });
+      return;
+    }
     if (a.kind === 'inline-database') {
       const title = { table: 'Table', board: 'Board', list: 'List', calendar: 'Calendar' }[a.layout];
       const r = await change({ op: 'create_page', parent: page.id, kind: 'database', title });
@@ -380,6 +387,20 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
       </div>
       <AssetViewer asset={viewing} onClose={() => setViewing(null)} />
       <InlineDatabases root={root} pageId={page.id} />
+      {csv && (
+        <CsvImportDialog
+          path={csv.path}
+          onClose={() => setCsv(null)}
+          target={{
+            kind: 'new',
+            parent: page.id,
+            onDone: (id) => {
+              editor.current?.insertBlock(`{% database id="${id}" /%}`, csv.at);
+              void flush();
+            },
+          }}
+        />
+      )}
       {hover && (
         <FloatingPreview
           id={hover.id}

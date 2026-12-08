@@ -1,15 +1,16 @@
 // A database: rows are pages with properties. Table (inline editing, totals), board (drag
 // between groups), list and calendar layouts; filters, sorting and hidden columns. Columns can
 // be added, renamed, retyped, moved and deleted. Shown on its own page or inline in another.
-import { ArrowDown, ArrowUp, ArrowUpRight, Calendar, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Upload, ArrowDown, ArrowUp, ArrowUpRight, Calendar, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
 import { applyFilters, calc, calcsFor, FilterButton, PropertiesButton, type Calc } from '@/components/db-tools';
 import { MonthCalendar } from '@/components/month-calendar';
 import { ColumnHeader, ResizeHandle } from '@/components/db-column';
 import { RowContextMenu, RowMenuButton } from '@/components/row-menu';
+import { CsvImportDialog, pickCsv } from '@/components/csv-import';
 import { DropdownMenu } from 'radix-ui';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PropEditor, PropValueView } from '@/components/props';
-import { Button, Checkbox, Empty, Input, Pill, Select } from '@/components/ui';
+import { Button, Checkbox, Empty, Input, Pill, Select, Tip } from '@/components/ui';
 import { api, type DbView, type Page, type PropDef, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
@@ -31,6 +32,9 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
   const view: DbView = db.view ?? {};
   const layout = view.layout ?? 'table';
   const [filter, setFilter] = useState('');
+  const [csvPath, setCsvPath] = useState<string | null>(null);
+  const [pageIdx, setPageIdx] = useState(0);
+  const pageSize = view.page_size ?? 50;
 
   const setView = (patch: Partial<DbView>) => void change({ op: 'update_page', id: db.id, patch: { view: { ...view, ...patch } } });
   const setSchema = (schema: PropDef[]) => void change({ op: 'update_page', id: db.id, patch: { schema } });
@@ -51,6 +55,17 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
     }
     return r;
   }, [db, rows, filter, view.sort, view.filters]);
+
+  // Table and list show one page of rows at a time; search, filters and sorting apply to all rows.
+  const pages = pageSize > 0 ? Math.max(1, Math.ceil(shown.length / pageSize)) : 1;
+  const current = Math.min(pageIdx, pages - 1);
+  // Back to the first page when what is shown changes (not on every refresh after an edit).
+  const shape = JSON.stringify([filter, view.filters ?? [], view.sort ?? null, pageSize]);
+  useEffect(() => setPageIdx(0), [shape]);
+  const paged = pageSize > 0 ? shown.slice(current * pageSize, (current + 1) * pageSize) : shown;
+  const pager = (
+    <Pager total={shown.length} all={rows.length} page={current} pages={pages} size={pageSize} onPage={setPageIdx} onSize={(n) => setView({ page_size: n })} />
+  );
 
   return (
     <div className="min-w-0">
@@ -78,6 +93,11 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
           </Button>
         ))}
         <div className="ml-auto flex items-center gap-1">
+          <Tip label="Import rows from a CSV file">
+            <Button variant="ghost" size="sm" onClick={() => void pickCsv().then((p) => p && setCsvPath(p))}>
+              <Upload /> Import
+            </Button>
+          </Tip>
           <FilterButton db={db} view={view} setView={setView} />
           {layout === 'table' && <PropertiesButton db={db} view={view} setView={setView} />}
           <div className="relative">
@@ -89,8 +109,14 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
           <Plus /> New
         </Button>
       </div>
-      {layout === 'table' && <Table db={db} rows={shown} view={view} setView={setView} setSchema={setSchema} setOptions={setOptions} setProp={setProp} addRow={() => void addRow()} />}
+      {layout === 'table' && (
+        <>
+          <Table db={db} rows={paged} all={shown} view={view} setView={setView} setSchema={setSchema} setOptions={setOptions} setProp={setProp} addRow={() => void addRow()} />
+          {pager}
+        </>
+      )}
       {layout === 'board' && <Board db={db} rows={shown} view={view} setView={setView} setProp={setProp} addRow={addRow} />}
+      {csvPath && <CsvImportDialog path={csvPath} onClose={() => setCsvPath(null)} target={{ kind: 'into', db, onDone: () => setCsvPath(null) }} />}
       {layout === 'calendar' && <CalendarLayout db={db} rows={shown} view={view} setView={setView} setProp={setProp} addRow={addRow} />}
       {layout === 'list' && (
         <div className="divide-y divide-border rounded-lg border border-border">
@@ -99,7 +125,7 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
               Press New to add one.
             </Empty>
           )}
-          {shown.map((r) => (
+          {paged.map((r) => (
             <RowContextMenu key={r.id} row={r}>
             <button onClick={() => openPeek(r.id)} className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
               <PageIcon icon={r.icon} className="size-4" />
@@ -117,6 +143,7 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
           ))}
         </div>
       )}
+      {layout === 'list' && pager}
     </div>
   );
 }
@@ -126,6 +153,8 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
 interface TableProps {
   db: Page;
   rows: Page[];
+  /** Every row that passes search and filters (the table shows one page of them). */
+  all: Page[];
   view: DbView;
   setView(p: Partial<DbView>): void;
   setSchema(s: PropDef[]): void;
@@ -134,7 +163,7 @@ interface TableProps {
   addRow(): void;
 }
 
-function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
+function Table({ db, rows, all, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
   const { change, openPeek, refresh } = useApp();
   const toast = useToast();
   const hidden = new Set(view.hidden ?? []);
@@ -234,9 +263,9 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
         </button>
         <div className="grid h-8 items-center border-t border-border text-[12px] text-faint" style={{ gridTemplateColumns: cols }}>
           <span />
-          <span className="px-1 tabular-nums">{rows.length === 1 ? '1 row' : `${rows.length} rows`}</span>
+          <span className="px-1 tabular-nums">{all.length === 1 ? '1 row' : `${all.length.toLocaleString()} rows`}</span>
           {visible.map((c) => (
-            <TotalCell key={c.id} col={c} what={(view.calcs?.[c.id] ?? 'none') as Calc} values={rows.map((r) => r.props[c.id])} onPick={(w) => setView({ calcs: { ...view.calcs, [c.id]: w } })} />
+            <TotalCell key={c.id} col={c} what={(view.calcs?.[c.id] ?? 'none') as Calc} values={all.map((r) => r.props[c.id])} onPick={(w) => setView({ calcs: { ...view.calcs, [c.id]: w } })} />
           ))}
           <span />
         </div>
@@ -271,6 +300,49 @@ function TotalCell({ col, what, values, onPick }: { col: PropDef; what: Calc; va
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/* Pagination -------------------------------------------------------------- */
+
+const SIZES = [25, 50, 100, 250, 0];
+
+function Pager({ total, all, page, pages, size, onPage, onSize }: { total: number; all: number; page: number; pages: number; size: number; onPage(p: number): void; onSize(n: number): void }) {
+  if (all <= 25 && size !== 0 && total <= size) return null;
+  const from = total ? page * (size || total) + 1 : 0;
+  const to = size ? Math.min(total, (page + 1) * size) : total;
+  return (
+    <div className="mt-1.5 flex h-8 items-center gap-2 text-[12px] text-muted-foreground">
+      <span className="tabular-nums">
+        {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()}
+        {total !== all && <span className="text-faint"> (filtered from {all.toLocaleString()})</span>}
+      </span>
+      <div className="ml-auto flex items-center gap-1">
+        <span className="text-faint">Rows per page</span>
+        <Select aria-label="Rows per page" className="h-7 w-20" value={String(size)} onChange={(e) => onSize(Number(e.target.value))}>
+          {SIZES.map((n) => (
+            <option key={n} value={String(n)}>
+              {n || 'All'}
+            </option>
+          ))}
+        </Select>
+        <Button variant="ghost" size="icon" aria-label="First page" disabled={page === 0} onClick={() => onPage(0)}>
+          <ChevronsLeft />
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="Previous page" disabled={page === 0} onClick={() => onPage(page - 1)}>
+          <ChevronLeft />
+        </Button>
+        <span className="w-16 text-center tabular-nums">
+          {page + 1} / {pages}
+        </span>
+        <Button variant="ghost" size="icon" aria-label="Next page" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
+          <ChevronRight />
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="Last page" disabled={page >= pages - 1} onClick={() => onPage(pages - 1)}>
+          <ChevronsRight />
+        </Button>
+      </div>
+    </div>
   );
 }
 

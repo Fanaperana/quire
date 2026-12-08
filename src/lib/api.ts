@@ -33,6 +33,8 @@ export interface DbView {
   calcs?: Record<string, string>;
   /** The date column the calendar uses. */
   date_prop?: string;
+  /** Rows per page in table and list layouts (0 = all). */
+  page_size?: number;
   /** Column widths in px by column id ('title' for Name). */
   widths?: Record<string, number>;
 }
@@ -70,6 +72,14 @@ export interface PageSummary {
   deleted_at: string | null;
   children: number;
   tags: string[];
+}
+
+export interface CsvPreview {
+  headers: string[];
+  kinds: PropKind[];
+  sample: string[][];
+  total: number;
+  delimiter: string;
 }
 
 export interface TagCount {
@@ -230,6 +240,9 @@ export const api = {
   recent: (limit = 12) => invoke<PageSummary[]>('recent', { limit }),
   trash: () => invoke<PageSummary[]>('trash'),
   tags: () => invoke<TagCount[]>('tags_list'),
+  csvPreview: (path: string) => invoke<CsvPreview>('csv_preview', { path }),
+  csvImportNew: (path: string, parent: string | null, title: string, nameColumn: number, kinds: PropKind[]) => invoke<{ id: string; rows: number }>('csv_import_new', { path, parent, title, nameColumn, kinds }),
+  csvImportInto: (path: string, database: string, mapping: (string | null)[]) => invoke<{ rows: number }>('csv_import_into', { path, database, mapping }),
   pagesWithTags: (tags: string[]) => invoke<PageSummary[]>('pages_with_tags', { tags }),
   pagesBrief: (ids: string[]) => invoke<PageSummary[]>('pages_brief', { ids }),
   tasks: () => invoke<Task[]>('tasks'),
