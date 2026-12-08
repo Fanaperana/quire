@@ -170,3 +170,58 @@
   box-shadow: 0 0 0 1px var(--border), 0 2px 8px oklch(0 0 0 / 8%);
   background: white;
 }
+
+/* Appearance settings (Settings → Appearance; `lib/appearance.ts` sets the attributes on <html>). */
+
+/* Accent: the signal colour (primary button, selection, focus ring, switches). Light, then dark. */
+html[data-accent='blue'] { --signal: oklch(0.52 0.2 258); --signal-soft: oklch(0.62 0.19 258 / 16%); --ring: oklch(0.58 0.19 258); }
+html.dark[data-accent='blue'] { --signal: oklch(0.7 0.16 255); --signal-soft: oklch(0.7 0.16 255 / 20%); --ring: oklch(0.7 0.15 255); }
+html[data-accent='green'] { --signal: oklch(0.5 0.15 150); --signal-soft: oklch(0.65 0.17 150 / 17%); --ring: oklch(0.56 0.15 150); }
+html.dark[data-accent='green'] { --signal: oklch(0.74 0.17 150); --signal-soft: oklch(0.72 0.17 150 / 19%); --ring: oklch(0.74 0.16 150); }
+html[data-accent='purple'] { --signal: oklch(0.5 0.22 300); --signal-soft: oklch(0.62 0.21 300 / 15%); --ring: oklch(0.56 0.21 300); }
+html.dark[data-accent='purple'] { --signal: oklch(0.72 0.17 300); --signal-soft: oklch(0.7 0.17 300 / 21%); --ring: oklch(0.72 0.16 300); }
+html[data-accent='pink'] { --signal: oklch(0.55 0.21 355); --signal-soft: oklch(0.65 0.2 355 / 15%); --ring: oklch(0.6 0.2 355); }
+html.dark[data-accent='pink'] { --signal: oklch(0.74 0.16 355); --signal-soft: oklch(0.72 0.16 355 / 21%); --ring: oklch(0.74 0.15 355); }
+html[data-accent='teal'] { --signal: oklch(0.5 0.1 195); --signal-soft: oklch(0.66 0.12 195 / 20%); --ring: oklch(0.55 0.1 195); }
+html.dark[data-accent='teal'] { --signal: oklch(0.76 0.12 190); --signal-soft: oklch(0.72 0.12 190 / 20%); --ring: oklch(0.76 0.11 190); }
+html[data-accent='red'] { --signal: oklch(0.53 0.21 25); --signal-soft: oklch(0.62 0.22 25 / 14%); --ring: oklch(0.58 0.21 25); }
+html.dark[data-accent='red'] { --signal: oklch(0.7 0.19 25); --signal-soft: oklch(0.68 0.2 25 / 20%); --ring: oklch(0.7 0.18 25); }
+html[data-accent='graphite'] { --signal: oklch(0.3 0.01 260); --signal-soft: oklch(0.4 0.01 260 / 10%); --ring: oklch(0.45 0.01 260); }
+html.dark[data-accent='graphite'] { --signal: oklch(0.86 0.01 260); --signal-soft: oklch(0.86 0.01 260 / 14%); --ring: oklch(0.8 0.01 260); }
+
+/* Surfaces: warm paper (default), cool slate, or plain neutral grey. */
+html[data-surface='cool'] {
+  --background: oklch(0.99 0.003 250); --foreground: oklch(0.21 0.015 260); --primary: oklch(0.21 0.015 260); --primary-foreground: oklch(0.985 0.003 250);
+  --muted: oklch(0.965 0.006 250); --muted-foreground: oklch(0.47 0.02 260); --faint: oklch(0.56 0.018 260); --accent: oklch(0.95 0.007 250);
+  --border: oklch(0.915 0.01 250); --input: oklch(0.885 0.012 250); --sidebar: oklch(0.972 0.006 250); --hover: oklch(0.21 0.015 260 / 5.5%); --code: oklch(0.965 0.006 250);
+}
+html.dark[data-surface='cool'] {
+  --background: oklch(0.17 0.01 260); --foreground: oklch(0.93 0.006 250); --card: oklch(0.2 0.012 260); --popover: oklch(0.215 0.012 260);
+  --primary: oklch(0.93 0.006 250); --primary-foreground: oklch(0.17 0.01 260); --muted: oklch(0.225 0.012 260); --muted-foreground: oklch(0.72 0.015 255);
+  --faint: oklch(0.62 0.015 255); --accent: oklch(0.25 0.012 260); --sidebar: oklch(0.19 0.011 260); --code: oklch(0.215 0.012 260);
+}
+html[data-surface='neutral'] {
+  --background: oklch(0.99 0 0); --foreground: oklch(0.2 0 0); --primary: oklch(0.2 0 0); --primary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.965 0 0); --muted-foreground: oklch(0.47 0 0); --faint: oklch(0.56 0 0); --accent: oklch(0.95 0 0);
+  --border: oklch(0.915 0 0); --input: oklch(0.89 0 0); --sidebar: oklch(0.972 0 0); --hover: oklch(0.2 0 0 / 5.5%); --code: oklch(0.965 0 0);
+}
+html.dark[data-surface='neutral'] {
+  --background: oklch(0.17 0 0); --foreground: oklch(0.93 0 0); --card: oklch(0.2 0 0); --popover: oklch(0.215 0 0);
+  --primary: oklch(0.93 0 0); --primary-foreground: oklch(0.17 0 0); --muted: oklch(0.225 0 0); --muted-foreground: oklch(0.72 0 0);
+  --faint: oklch(0.62 0 0); --accent: oklch(0.25 0 0); --sidebar: oklch(0.19 0 0); --code: oklch(0.215 0 0);
+}
+/* A true-black dark mode for OLED screens. */
+html.dark[data-surface='black'] {
+  --background: oklch(0 0 0); --foreground: oklch(0.93 0 0); --card: oklch(0.15 0 0); --popover: oklch(0.17 0 0);
+  --primary: oklch(0.93 0 0); --primary-foreground: oklch(0 0 0); --muted: oklch(0.16 0 0); --muted-foreground: oklch(0.7 0 0);
+  --faint: oklch(0.6 0 0); --accent: oklch(0.2 0 0); --sidebar: oklch(0.09 0 0); --code: oklch(0.15 0 0);
+}
+
+/* Reduce motion (on top of the system setting). */
+html[data-motion='reduce'] *,
+html[data-motion='reduce'] *::before,
+html[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

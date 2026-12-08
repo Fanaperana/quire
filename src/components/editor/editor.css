@@ -2,7 +2,7 @@
    Colours come from the app tokens, so light and dark both work. */
 
 .page-cm .cm-editor {
-  font-size: 15px;
+  font-size: var(--editor-size, 15px);
   background: transparent;
 }
 .page-cm .cm-editor.cm-focused {

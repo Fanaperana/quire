@@ -1,13 +1,13 @@
 // Settings: the vault, security (passphrase, auto-lock), appearance, and the activity log.
-import { Activity, ArrowRight, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Activity, ArrowRight, FolderOpen, HardDrive, KeyRound, Lock, Monitor, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AgentsSection } from '@/components/agents';
+import { AppearanceSettings } from '@/components/appearance-settings';
 import { ActivityLine, fold, usePageNames } from '@/pages/activity';
 import { formatBytes } from '@/components/asset-viewer';
 import { PageFrame } from '@/components/shell';
 import { Button, Dialog, Field, Input, Prop, Select } from '@/components/ui';
 import { api, type AppSettings, type AuditEntry } from '@/lib/api';
-import { setTheme, storedTheme, type Theme } from '@/lib/theme';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
 import { message } from '@/lib/utils';
@@ -28,7 +28,6 @@ export function SettingsScreen() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const names = usePageNames(audit);
-  const [theme, setThemeState] = useState<Theme>(storedTheme());
   const [passOpen, setPassOpen] = useState(false);
 
   useEffect(() => {
@@ -115,24 +114,7 @@ export function SettingsScreen() {
           </Section>
 
           <Section title="Appearance">
-            <div className="flex h-10 items-center gap-3 text-[13px]">
-              <Palette className="size-4 text-muted-foreground" />
-              <span className="flex-1">Theme</span>
-              <Select
-                aria-label="Theme"
-                className="w-48"
-                value={theme}
-                onChange={(e) => {
-                  const t = e.target.value as Theme;
-                  setTheme(t);
-                  setThemeState(t);
-                }}
-              >
-                <option value="system">Match the system</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </Select>
-            </div>
+            <AppearanceSettings />
           </Section>
 
           <Section title="Activity on this device">

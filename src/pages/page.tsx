@@ -261,7 +261,7 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn('mx-auto pb-10', peek ? 'max-w-none px-10 pt-6' : 'px-12 pt-10', !peek && (isDb ? 'max-w-none' : 'max-w-[820px]'))}>
+        <div className={cn('mx-auto pb-10', peek ? 'max-w-none px-10 pt-6' : 'px-12 pt-10', !peek && (isDb ? 'max-w-none' : 'max-w-[var(--page-width,820px)]'))}>
           <div className="group mb-1 flex h-7 items-center gap-1">
             <IconPicker value={page.icon} onChange={(icon) => void change({ op: 'update_page', id: page.id, patch: { icon } })}>
               <button className={cn('flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12.5px] text-faint hover:bg-hover hover:text-muted-foreground', page.icon ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')}>
