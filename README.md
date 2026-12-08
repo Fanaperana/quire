@@ -43,11 +43,13 @@ Notion's structure without giving the text to a cloud.
   column's options (rename updates every row, recolour, remove, add), insert left or right,
   duplicate with values, move, hide, delete, and drag the header edge to resize. Each row is a page with its own properties and text, and rows
   with a date also show in Tasks and the Calendar.
-- **Simple tables.** A Markdown table (`/` → Table) shows as an editable grid: type in cells,
-  Enter and arrows move, insert or delete rows and columns, or **Turn into database** for typed
-  columns. It stays plain Markdown in the page.
-- **Inline databases.** Type `/` and pick **Database** to put a live table inside any page, like
-  Notion; it is a Markdoc `{% database id="…" /%}` block. **Database page** makes a full-page one.
+- **Simple tables.** A Markdown table (`/` → Simple table) shows as an editable grid: type in
+  cells (saved as you type, about 300 ms after the last key), Enter and arrows move, insert or
+  delete rows and columns, or **Turn into database** for typed columns. It stays plain Markdown.
+- **Inline databases.** Type `/` and pick **Database: table**, **board**, **list** or **calendar**
+  to put a live database inside any page, like Notion; it is a Markdoc `{% database id="…" /%}`
+  block. **Database: full page** makes one as a sub-page. Column edits that touch many rows are
+  saved as one change.
 - **Calendar.** Every dated checklist task and database row on a month grid. Drag to reschedule
   (the `@date` in the page text moves with it); "+" on a day adds a task to an Inbox page.
 - **Example workspace.** New vaults can start with "Example: Launch a product": a project
@@ -137,7 +139,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-40 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
+41 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
 search and backlinks, agent token scopes, every MCP tool, and two devices syncing through a folder
 and through a live server, task rescheduling, tags (normalising, rename and merge, `#tag` search, over MCP), and the example workspace (every link and inline
 database in it points at a real page). The UI was tested by hand through the Tauri MCP bridge: creating,
