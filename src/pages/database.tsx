@@ -4,14 +4,16 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Calendar, Columns3, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
 import { applyFilters, calc, calcsFor, FilterButton, PropertiesButton, type Calc } from '@/components/db-tools';
 import { MonthCalendar } from '@/components/month-calendar';
+import { RowContextMenu, RowMenuButton } from '@/components/row-menu';
 import { DropdownMenu } from 'radix-ui';
 import { useMemo, useState } from 'react';
 import { KIND_ICON, KIND_LABEL, PropEditor, PropValueView } from '@/components/props';
 import { Button, Empty, Input, Pill, Select } from '@/components/ui';
-import type { DbView, Page, PropDef, PropKind, PropValue, SelectOption } from '@/lib/api';
+import { api, type DbView, type Page, type PropDef, type PropKind, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
-import { cn } from '@/lib/utils';
+import { useToast } from '@/lib/toast';
+import { cn, message } from '@/lib/utils';
 
 const KINDS: PropKind[] = ['text', 'number', 'select', 'multi_select', 'status', 'date', 'checkbox', 'person', 'url'];
 
@@ -98,7 +100,8 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
             </Empty>
           )}
           {shown.map((r) => (
-            <button key={r.id} onClick={() => openPeek(r.id)} className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
+            <RowContextMenu key={r.id} row={r}>
+            <button onClick={() => openPeek(r.id)} className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
               <PageIcon icon={r.icon} className="size-4" />
               <span className={cn('min-w-0 flex-1 truncate', !r.title && 'text-faint')}>{r.title || 'Untitled'}</span>
               {db.schema
@@ -110,6 +113,7 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
                   </span>
                 ))}
             </button>
+            </RowContextMenu>
           ))}
         </div>
       )}
@@ -131,18 +135,57 @@ interface TableProps {
 }
 
 function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
-  const { change, openPeek } = useApp();
+  const { change, openPeek, refresh } = useApp();
+  const toast = useToast();
   const hidden = new Set(view.hidden ?? []);
   const visible = db.schema.filter((c) => !hidden.has(c.id));
-  const cols = `minmax(240px,1.6fr) ${visible.map((c) => (c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
+  const cols = `32px minmax(240px,1.6fr) ${visible.map((c) => (c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Rows that left the view (filtered, deleted) leave the selection too.
+  const chosen = rows.filter((r) => selected.has(r.id));
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const allOn = rows.length > 0 && chosen.length === rows.length;
+  const deleteChosen = async () => {
+    const list = chosen;
+    setSelected(new Set());
+    try {
+      for (const r of list) await api.apply({ op: 'trash_page', id: r.id });
+      toast(list.length === 1 ? 'Row moved to the trash' : `${list.length} rows moved to the trash`);
+    } catch (e) {
+      toast(message(e), 'error');
+    }
+    refresh();
+  };
   const addColumn = () => {
     const id = `c${Date.now().toString(36)}`;
     setSchema([...db.schema, { id, name: `Column ${db.schema.length + 1}`, kind: 'text', options: [] }]);
   };
+  const box = 'size-3.5 cursor-pointer accent-[var(--signal)]';
   return (
+    <div>
+      {chosen.length > 0 && (
+        <div className="mb-1.5 flex h-8 items-center gap-2 rounded-md bg-signal-soft px-3 text-[13px]" role="toolbar" aria-label="Selected rows">
+          <span className="font-medium tabular-nums">{chosen.length === 1 ? '1 row selected' : `${chosen.length} rows selected`}</span>
+          <Button variant="danger" size="sm" className="ml-2" onClick={() => void deleteChosen()}>
+            <Trash2 /> Delete
+          </Button>
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setSelected(new Set())}>
+            Clear selection
+          </Button>
+        </div>
+      )}
     <div className="overflow-x-auto overflow-y-hidden rounded-lg border border-border">
       <div className="min-w-fit">
         <div className="grid h-8 items-center border-b border-border bg-muted/60 text-[12px] text-muted-foreground" style={{ gridTemplateColumns: cols }}>
+          <label className="flex h-8 items-center justify-center" title={allOn ? 'Select none' : 'Select all rows'}>
+            <input type="checkbox" aria-label="Select all rows" className={box} checked={allOn} onChange={() => setSelected(allOn ? new Set() : new Set(rows.map((r) => r.id)))} />
+          </label>
           <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
           {visible.map((c) => (
             <ColumnHeader key={c.id} col={c} index={db.schema.indexOf(c)} db={db} sort={view.sort?.prop === c.id ? view.sort : null} setView={setView} setSchema={setSchema} />
@@ -152,37 +195,47 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
           </button>
         </div>
         {rows.map((r) => (
-          <div key={r.id} className="group grid min-h-8 items-center border-b border-border text-[13px] last:border-b-0 hover:bg-hover/50" style={{ gridTemplateColumns: cols }}>
-            <div className="flex h-8 min-w-0 items-center gap-1 pl-2 pr-1">
-              <PageIcon icon={r.icon} className="size-4" />
-              <TitleCell row={r} onCommit={(title) => void change({ op: 'update_page', id: r.id, patch: { title } })} />
-              <Button variant="subtle" size="sm" className="h-6 px-1.5 text-[12px] opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => openPeek(r.id)} aria-label={`Open ${r.title || 'Untitled'}`}>
-                <Maximize2 className="!size-3" /> Open
-              </Button>
-            </div>
-            {visible.map((c) => (
-              <div key={c.id} className="min-w-0 border-l border-border">
-                <PropEditor def={c} value={r.props[c.id]} onChange={(v) => setProp(r, c.id, v)} onOptions={(o) => setOptions(c.id, o)} className="rounded-none" />
+          <RowContextMenu key={r.id} row={r}>
+            <div className={cn('group grid min-h-8 items-center border-b border-border text-[13px] last:border-b-0 hover:bg-hover/50', selected.has(r.id) && 'bg-signal-soft hover:bg-signal-soft')} style={{ gridTemplateColumns: cols }}>
+              <label className="flex h-8 items-center justify-center">
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${r.title || 'Untitled'}`}
+                  className={cn(box, !selected.has(r.id) && !chosen.length && 'opacity-0 group-hover:opacity-100 focus:opacity-100')}
+                  checked={selected.has(r.id)}
+                  onChange={() => toggle(r.id)}
+                />
+              </label>
+              <div className="flex h-8 min-w-0 items-center gap-1 pr-1">
+                <PageIcon icon={r.icon} className="size-4" />
+                <TitleCell row={r} onCommit={(title) => void change({ op: 'update_page', id: r.id, patch: { title } })} />
+                <Button variant="subtle" size="sm" className="h-6 px-1.5 text-[12px] opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => openPeek(r.id)} aria-label={`Open ${r.title || 'Untitled'}`}>
+                  <Maximize2 className="!size-3" /> Open
+                </Button>
+                <RowMenuButton row={r} className="opacity-0 group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100" />
               </div>
-            ))}
-            <div className="flex h-8 items-center justify-center border-l border-border">
-              <Button variant="ghost" size="icon-sm" aria-label={`Delete ${r.title || 'Untitled'}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => void change({ op: 'trash_page', id: r.id }, 'Row moved to trash')}>
-                <Trash2 />
-              </Button>
+              {visible.map((c) => (
+                <div key={c.id} className="min-w-0 border-l border-border">
+                  <PropEditor def={c} value={r.props[c.id]} onChange={(v) => setProp(r, c.id, v)} onOptions={(o) => setOptions(c.id, o)} className="rounded-none" />
+                </div>
+              ))}
+              <div className="h-8 border-l border-border" />
             </div>
-          </div>
+          </RowContextMenu>
         ))}
         <button onClick={addRow} className="flex h-8 w-full items-center gap-1.5 border-t border-border px-3 text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
           <Plus className="size-3.5" /> New row
         </button>
         <div className="grid h-8 items-center border-t border-border text-[12px] text-faint" style={{ gridTemplateColumns: cols }}>
-          <span className="px-3 tabular-nums">{rows.length === 1 ? '1 row' : `${rows.length} rows`}</span>
+          <span />
+          <span className="px-1 tabular-nums">{rows.length === 1 ? '1 row' : `${rows.length} rows`}</span>
           {visible.map((c) => (
             <TotalCell key={c.id} col={c} what={(view.calcs?.[c.id] ?? 'none') as Calc} values={rows.map((r) => r.props[c.id])} onPick={(w) => setView({ calcs: { ...view.calcs, [c.id]: w } })} />
           ))}
           <span />
         </div>
       </div>
+    </div>
     </div>
   );
 }
@@ -404,8 +457,8 @@ function Board({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: P
                 <span className="text-[11.5px] tabular-nums text-faint">{items.length}</span>
               </div>
               {items.map((r) => (
+                <RowContextMenu key={r.id} row={r}>
                 <button
-                  key={r.id}
                   draggable
                   onDragStart={(e) => (setDragId(r.id), (e.dataTransfer.effectAllowed = 'move'))}
                   onDragEnd={() => setDragId(null)}
@@ -424,6 +477,7 @@ function Board({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: P
                     </span>
                   )}
                 </button>
+                </RowContextMenu>
               ))}
               <button onClick={() => void addRow(key ? { [group.id]: key } : {})} className="flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12.5px] text-faint hover:bg-hover hover:text-muted-foreground">
                 <Plus className="size-3.5" /> New
