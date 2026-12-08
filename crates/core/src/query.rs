@@ -225,8 +225,9 @@ pub fn backlinks(st: &State, id: &str) -> Vec<PageSummary> {
     v
 }
 
-/// Every task in the vault: checklist items, plus database rows that have a date. A row is done
-/// when its status is the last option of the status column (Done, Published, ...).
+/// Every task in the vault: checklist items, plus dated rows of databases that have a Status
+/// column (a plain table of dated records, like imported orders, is not a task list). A row is
+/// done when its status is the last option of the status column (Done, Published, ...).
 pub fn all_tasks(st: &State) -> Vec<Task> {
     let mut out = Vec::new();
     for p in st.pages.values().filter(|p| visible(st, p)) {
@@ -236,7 +237,7 @@ pub fn all_tasks(st: &State) -> Vec<Task> {
             let status = status_col.and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
             let date_col = db.schema.iter().find(|c| c.kind == PropKind::Date);
             let due = date_col.and_then(|c| p.props.get(&c.id)).and_then(Value::as_str);
-            if let (Some(col), Some(due)) = (date_col, due) {
+            if let (Some(_), Some(col), Some(due)) = (status_col, date_col, due) {
                 let done = status.is_some_and(|s| s.eq_ignore_ascii_case("done") || status_col.and_then(|c| c.options.last()).is_some_and(|o| o.name == s));
                 let prio = db.schema.iter().find(|c| c.name.eq_ignore_ascii_case("priority")).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str).map(str::to_lowercase);
                 out.push(Task { page: p.id.clone(), page_title: db.title.clone(), line: None, text: p.title.clone(), done, due: Some(due.chars().take(10).collect()), priority: prio, tags: vec![], date_prop: Some(col.id.clone()) });
@@ -306,5 +307,12 @@ Go/no-go check
         apply(&v, Change::CreatePage { parent: Some(db), kind: PageKind::Page, title: "Ship v1".into(), icon: None, body: String::new(), props, schema: vec![] }).unwrap();
         let t = all_tasks(&v.state().unwrap());
         assert_eq!((t.len(), t[0].text.as_str(), t[0].priority.as_deref(), t[0].done), (1, "Ship v1", Some("high"), false));
+
+        // A database with a date but no Status column (imported records) adds no tasks.
+        let schema = vec![crate::model::PropDef { id: "on".into(), name: "Ordered on".into(), kind: PropKind::Date, options: vec![] }];
+        let orders = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Orders".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema }).unwrap()["id"].as_str().unwrap().to_string();
+        let props = BTreeMap::from([("on".to_string(), serde_json::json!("2026-12-01"))]);
+        apply(&v, Change::CreatePage { parent: Some(orders), kind: PageKind::Page, title: "ORD-1".into(), icon: None, body: String::new(), props, schema: vec![] }).unwrap();
+        assert_eq!(all_tasks(&v.state().unwrap()).len(), 1);
     }
 }
