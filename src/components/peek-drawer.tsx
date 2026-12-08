@@ -49,9 +49,12 @@ export function PeekDrawer() {
           if (!drag.current) return;
           setWidth(Math.min(maxWidth(), Math.max(MIN, drag.current.w + drag.current.x - e.clientX)));
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          if (!drag.current) return;
+          const w = Math.round(Math.min(maxWidth(), Math.max(MIN, drag.current.w + drag.current.x - e.clientX)));
           drag.current = null;
-          localStorage.setItem(KEY, String(width));
+          setWidth(w);
+          localStorage.setItem(KEY, String(w));
         }}
         className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-signal/30"
       />
