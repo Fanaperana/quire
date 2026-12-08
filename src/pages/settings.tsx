@@ -1,7 +1,8 @@
 // Settings: the vault, security (passphrase, auto-lock), appearance, and the activity log.
-import { Activity, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Activity, ArrowRight, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AgentsSection } from '@/components/agents';
+import { ActivityLine, fold, usePageNames } from '@/pages/activity';
 import { formatBytes } from '@/components/asset-viewer';
 import { PageFrame } from '@/components/shell';
 import { Button, Dialog, Field, Input, Prop, Select } from '@/components/ui';
@@ -9,7 +10,7 @@ import { api, type AppSettings, type AuditEntry } from '@/lib/api';
 import { setTheme, storedTheme, type Theme } from '@/lib/theme';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
-import { day, message, relative } from '@/lib/utils';
+import { message } from '@/lib/utils';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -20,27 +21,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const OPS: Record<string, string> = {
-  'page.create': 'Created a page',
-  'page.update': 'Edited a page',
-  'page.move': 'Moved a page',
-  'page.duplicate': 'Duplicated a page',
-  'page.trash': 'Moved a page to the trash',
-  'page.restore': 'Restored a page',
-  'page.purge': 'Deleted a page for good',
-  'task.set': 'Ticked a task',
-  'asset.add': 'Attached a file',
-  'asset.export': 'Saved a decrypted copy',
-  'passphrase.change': 'Changed the passphrase',
-  'token.create': 'Created an agent token',
-  'token.revoke': 'Revoked an agent token',
-};
 
 export function SettingsScreen() {
-  const { info, version, lock } = useApp();
+  const { info, version, lock, go } = useApp();
   const toast = useToast();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const names = usePageNames(audit);
   const [theme, setThemeState] = useState<Theme>(storedTheme());
   const [passOpen, setPassOpen] = useState(false);
 
@@ -48,7 +35,7 @@ export function SettingsScreen() {
     void api.settings().then(setSettings, () => {});
   }, []);
   useEffect(() => {
-    void api.audit(30).then(setAudit, () => {});
+    void api.audit(60).then(setAudit, () => {});
   }, [version]);
 
   const save = async (s: AppSettings) => {
@@ -152,21 +139,18 @@ export function SettingsScreen() {
             {audit.length === 0 ? (
               <div className="text-[13px] text-faint">Nothing yet.</div>
             ) : (
-              <div className="space-y-px">
-                {audit.map((a, i) => (
-                  <div key={i} className="flex h-7 items-center gap-2 text-[12.5px]">
-                    <span className="min-w-0 flex-1 truncate">
-                      {OPS[a.op] ?? a.op}
-                      {a.by && <span className="ml-1.5 text-purple">by {a.by.replace(/^agent:/, '')}</span>}
-                    </span>
-                    <span className="shrink-0 text-faint" title={day(a.at)}>
-                      {relative(a.at)}
-                    </span>
-                  </div>
+              <div className="-mx-2 space-y-px">
+                {fold(audit).slice(0, 3).map((r, i) => (
+                  <ActivityLine key={i} run={r} compact names={names} />
                 ))}
               </div>
             )}
-            <p className="mt-2 text-[11.5px] text-faint">Kept encrypted in the vault folder on this device only. It records what happened, never page text.</p>
+            <div className="mt-2 flex items-center gap-2">
+              <p className="flex-1 text-[11.5px] text-faint">Kept encrypted on this device only. It records what happened, never page text.</p>
+              <Button size="sm" onClick={() => go({ name: 'activity' })}>
+                View all activity <ArrowRight />
+              </Button>
+            </div>
           </Section>
         </div>
       </div>

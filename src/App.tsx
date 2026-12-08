@@ -1,5 +1,5 @@
 import { Command } from 'cmdk';
-import { CalendarDays, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
+import { CalendarDays, History, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
@@ -10,6 +10,7 @@ import { api, type Hit, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
 import { modKey, plural } from '@/lib/utils';
+import { ActivityScreen } from '@/pages/activity';
 import { CalendarScreen } from '@/pages/calendar';
 import { HomeScreen } from '@/pages/home';
 import { LockScreen } from '@/pages/lock';
@@ -47,6 +48,7 @@ function Main() {
       {route.name === 'calendar' && <CalendarScreen />}
       {route.name === 'trash' && <TrashScreen />}
       {route.name === 'settings' && <SettingsScreen />}
+      {route.name === 'activity' && <ActivityScreen />}
     </ErrorBoundary>
   );
 }
@@ -95,6 +97,7 @@ function Shell() {
     },
     { id: 'trash', keywords: 'trash deleted restore', label: 'Go to Trash', icon: Trash2, run: () => go({ name: 'trash' }) },
     { id: 'settings', keywords: 'settings passphrase theme preferences', label: 'Settings', icon: Settings, run: () => go({ name: 'settings' }) },
+    { id: 'activity', keywords: 'activity log history audit changes', label: 'Go to Activity', icon: History, run: () => go({ name: 'activity' }) },
     { id: 'lock', keywords: 'lock close vault', label: 'Lock the vault', icon: Lock, run: lock },
   ];
 

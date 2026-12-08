@@ -101,6 +101,11 @@ pub fn path(st: &State, id: &str) -> Vec<PageSummary> {
     out
 }
 
+/// Summaries of the given pages (rows and trashed pages too; purged ones are left out).
+pub fn summaries(st: &State, ids: &[String]) -> Vec<PageSummary> {
+    ids.iter().filter_map(|id| st.pages.get(id)).filter(|p| !p.purged).map(|p| summary(st, p)).collect()
+}
+
 pub fn trash(st: &State) -> Vec<PageSummary> {
     let mut v: Vec<PageSummary> = st.pages.values().filter(|p| p.deleted_at.is_some() && !p.purged).map(|p| summary(st, p)).collect();
     v.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));

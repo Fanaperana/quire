@@ -202,6 +202,12 @@ fn recent(st: State<AppState>, limit: Option<usize>) -> Res<Vec<PageSummary>> {
     Ok(query::recent(&*st.vault()?.state().map_err(e)?, limit.unwrap_or(12)))
 }
 
+/// Titles and icons for page ids (the activity log names pages by id).
+#[tauri::command]
+fn pages_brief(st: State<AppState>, ids: Vec<String>) -> Res<Vec<PageSummary>> {
+    Ok(query::summaries(&*st.vault()?.state().map_err(e)?, &ids))
+}
+
 #[tauri::command]
 fn trash(st: State<AppState>) -> Res<Vec<PageSummary>> {
     Ok(query::trash(&*st.vault()?.state().map_err(e)?))
@@ -642,6 +648,7 @@ pub fn run() {
             search,
             recent,
             trash,
+            pages_brief,
             tasks,
             apply,
             audit_list,

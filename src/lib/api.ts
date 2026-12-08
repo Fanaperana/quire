@@ -216,6 +216,7 @@ export const api = {
   search: (q: string, limit = 30) => invoke<Hit[]>('search', { q, limit }),
   recent: (limit = 12) => invoke<PageSummary[]>('recent', { limit }),
   trash: () => invoke<PageSummary[]>('trash'),
+  pagesBrief: (ids: string[]) => invoke<PageSummary[]>('pages_brief', { ids }),
   tasks: () => invoke<Task[]>('tasks'),
   apply: (change: Change) => invoke<{ id?: string; purged?: number } | null>('apply', { change }),
   audit: (limit = 50) => invoke<AuditEntry[]>('audit_list', { limit }),
