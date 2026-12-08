@@ -17,11 +17,22 @@ export interface PropDef {
 }
 export type PropValue = string | number | boolean | string[] | null;
 
+export interface DbFilter {
+  prop: string;
+  op: 'contains' | 'not_contains' | 'is' | 'is_not' | 'empty' | 'not_empty' | 'eq' | 'neq' | 'gt' | 'lt' | 'before' | 'after' | 'checked' | 'unchecked';
+  value?: string;
+}
+
 export interface DbView {
-  layout?: 'table' | 'board' | 'list';
+  layout?: 'table' | 'board' | 'list' | 'calendar';
   group_by?: string;
   sort?: { prop: string; desc: boolean } | null;
-  filter?: string;
+  filters?: DbFilter[];
+  hidden?: string[];
+  /** Column id → total shown under the table. */
+  calcs?: Record<string, string>;
+  /** The date column the calendar uses. */
+  date_prop?: string;
 }
 
 export interface Page {
@@ -81,6 +92,7 @@ export interface Task {
   due: string | null;
   priority: 'high' | 'medium' | 'low' | null;
   tags: string[];
+  date_prop: string | null;
 }
 
 export interface VaultInfo {
@@ -182,14 +194,16 @@ export type Change =
   | { op: 'trash_page'; id: string }
   | { op: 'restore_page'; id: string }
   | { op: 'purge_page'; id: string }
-  | { op: 'set_task'; page: string; line: number; done: boolean };
+  | { op: 'set_task'; page: string; line: number; done: boolean }
+  | { op: 'set_task_due'; page: string; line: number; due: string | null };
 
 export const api = {
   lockState: () => invoke<{ unlocked: boolean; info: VaultInfo | null }>('lock_state'),
   workspaces: () => invoke<Workspace[]>('workspaces_list'),
   forgetWorkspace: (path: string) => invoke<void>('workspace_forget', { path }),
   defaultVaultDir: (name: string) => invoke<string>('default_vault_dir', { name }),
-  create: (path: string, name: string, passphrase: string) => invoke<{ info: VaultInfo; recovery_key: string }>('vault_create', { path, name, passphrase }),
+  create: (path: string, name: string, passphrase: string, example: boolean) => invoke<{ info: VaultInfo; recovery_key: string }>('vault_create', { path, name, passphrase, example }),
+  seedExample: () => invoke<string>('examples_seed'),
   unlock: (path: string, secret: string, recovery: boolean) => invoke<VaultInfo>('vault_unlock', { path, secret, recovery }),
   lock: () => invoke<void>('vault_lock'),
   info: () => invoke<VaultInfo>('vault_info'),

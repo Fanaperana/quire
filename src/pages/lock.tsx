@@ -170,6 +170,7 @@ function Create({ onBack, onCreated }: { onBack(): void; onCreated(key: string, 
   const [touched, setTouched] = useState(false);
   const [pass, setPass] = useState('');
   const [again, setAgain] = useState('');
+  const [example, setExample] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -195,7 +196,7 @@ function Create({ onBack, onCreated }: { onBack(): void; onCreated(key: string, 
     setBusy(true);
     setError('');
     try {
-      const r = await api.create(path, name.trim(), pass);
+      const r = await api.create(path, name.trim(), pass, example);
       onCreated(r.recovery_key, r.info);
     } catch (err) {
       setError(message(err));
@@ -225,6 +226,13 @@ function Create({ onBack, onCreated }: { onBack(): void; onCreated(key: string, 
         <Field label="Passphrase again">
           <Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
         </Field>
+        <label className="flex items-start gap-2 text-[13px]">
+          <input type="checkbox" checked={example} onChange={(e) => setExample(e.target.checked)} className="mt-0.5 size-4 accent-[var(--signal)]" />
+          <span>
+            Add an example workspace
+            <span className="block text-[12px] text-faint">A project with a database, board, calendar, meeting notes and tasks. Delete it any time.</span>
+          </span>
+        </label>
         <div className="min-h-5 text-[12px] text-red">{error}</div>
         <Button type="submit" variant="primary" size="md" className="w-full" disabled={busy || !path}>
           {busy ? 'Creating…' : 'Create vault'}

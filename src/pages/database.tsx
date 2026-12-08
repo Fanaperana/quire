@@ -1,12 +1,15 @@
-// A database: rows are pages with properties. Table (inline editing), board (drag between
-// groups) and list layouts; columns can be added, renamed, retyped, moved and deleted.
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns3, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
+// A database: rows are pages with properties. Table (inline editing, totals), board (drag
+// between groups), list and calendar layouts; filters, sorting and hidden columns. Columns can
+// be added, renamed, retyped, moved and deleted. Shown on its own page or inline in another.
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Calendar, Columns3, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
+import { applyFilters, calc, calcsFor, FilterButton, PropertiesButton, type Calc } from '@/components/db-tools';
+import { MonthCalendar } from '@/components/month-calendar';
 import { DropdownMenu } from 'radix-ui';
 import { useMemo, useState } from 'react';
 import { KIND_ICON, KIND_LABEL, PropEditor, PropValueView } from '@/components/props';
-import { Button, Empty, Input, Pill } from '@/components/ui';
+import { Button, Empty, Input, Pill, Select } from '@/components/ui';
 import type { DbView, Page, PropDef, PropKind, PropValue, SelectOption } from '@/lib/api';
-import { PageIcon } from '@/lib/icons';
+import { PageIcon, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -21,7 +24,7 @@ function compare(a: PropValue | undefined, b: PropValue | undefined): number {
   return String(a).localeCompare(String(b));
 }
 
-export function DatabaseView({ db, rows }: { db: Page; rows: Page[] }) {
+export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inline?: boolean }) {
   const { change, go } = useApp();
   const view: DbView = db.view ?? {};
   const layout = view.layout ?? 'table';
@@ -35,7 +38,8 @@ export function DatabaseView({ db, rows }: { db: Page; rows: Page[] }) {
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    let r = q ? rows.filter((p) => `${p.title} ${Object.values(p.props).flat().join(' ')}`.toLowerCase().includes(q)) : rows;
+    let r = applyFilters(db, rows, view.filters);
+    if (q) r = r.filter((p) => `${p.title} ${Object.values(p.props).flat().join(' ')}`.toLowerCase().includes(q));
     if (view.sort) {
       const { prop, desc } = view.sort;
       r = [...r].sort((a, b) => {
@@ -44,25 +48,40 @@ export function DatabaseView({ db, rows }: { db: Page; rows: Page[] }) {
       });
     }
     return r;
-  }, [rows, filter, view.sort]);
+  }, [db, rows, filter, view.sort, view.filters]);
 
   return (
     <div className="min-w-0">
+      {inline && (
+        <div className="mb-1 flex h-8 items-center gap-2">
+          <button onClick={() => go({ name: 'page', id: db.id })} className="flex min-w-0 items-center gap-1.5 rounded-md px-1 font-heading text-[15px] font-bold hover:bg-hover" title="Open as a page">
+            <PageIcon icon={db.icon} kind="database" className="size-4" />
+            <span className="truncate">{db.title || 'Untitled'}</span>
+            <ArrowUpRight className="size-3.5 shrink-0 text-faint" />
+          </button>
+          <span className="text-[11.5px] tabular-nums text-faint">{shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`}</span>
+        </div>
+      )}
       <div className="mb-2 flex h-8 items-center gap-1">
         {(
           [
             ['table', Table2, 'Table'],
             ['board', Kanban, 'Board'],
             ['list', List, 'List'],
+            ['calendar', Calendar, 'Calendar'],
           ] as const
         ).map(([id, Icon, label]) => (
           <Button key={id} variant={layout === id ? 'subtle' : 'ghost'} size="sm" aria-pressed={layout === id} onClick={() => setView({ layout: id })}>
             <Icon /> {label}
           </Button>
         ))}
-        <div className="relative ml-auto">
-          <Search className="pointer-events-none absolute left-2 top-2 size-4 text-faint" />
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter rows…" className="h-7 w-48 pl-7" aria-label="Filter rows" />
+        <div className="ml-auto flex items-center gap-1">
+          <FilterButton db={db} view={view} setView={setView} />
+          {layout === 'table' && <PropertiesButton db={db} view={view} setView={setView} />}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1.5 size-4 text-faint" />
+            <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search…" className="h-7 w-36 pl-7" aria-label="Search rows" />
+          </div>
         </div>
         <Button variant="primary" size="sm" onClick={() => void addRow().then((r) => r?.id && go({ name: 'page', id: r.id }))}>
           <Plus /> New
@@ -70,6 +89,7 @@ export function DatabaseView({ db, rows }: { db: Page; rows: Page[] }) {
       </div>
       {layout === 'table' && <Table db={db} rows={shown} view={view} setView={setView} setSchema={setSchema} setOptions={setOptions} setProp={setProp} addRow={() => void addRow()} />}
       {layout === 'board' && <Board db={db} rows={shown} view={view} setView={setView} setProp={setProp} addRow={addRow} />}
+      {layout === 'calendar' && <CalendarLayout db={db} rows={shown} view={view} setView={setView} setProp={setProp} addRow={addRow} />}
       {layout === 'list' && (
         <div className="divide-y divide-border rounded-lg border border-border">
           {shown.length === 0 && (
@@ -112,7 +132,9 @@ interface TableProps {
 
 function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
   const { change, go } = useApp();
-  const cols = `minmax(240px,1.6fr) ${db.schema.map((c) => (c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
+  const hidden = new Set(view.hidden ?? []);
+  const visible = db.schema.filter((c) => !hidden.has(c.id));
+  const cols = `minmax(240px,1.6fr) ${visible.map((c) => (c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
   const addColumn = () => {
     const id = `c${Date.now().toString(36)}`;
     setSchema([...db.schema, { id, name: `Column ${db.schema.length + 1}`, kind: 'text', options: [] }]);
@@ -122,8 +144,8 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
       <div className="min-w-fit">
         <div className="grid h-8 items-center border-b border-border bg-muted/60 text-[12px] text-muted-foreground" style={{ gridTemplateColumns: cols }}>
           <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
-          {db.schema.map((c, i) => (
-            <ColumnHeader key={c.id} col={c} index={i} db={db} sort={view.sort?.prop === c.id ? view.sort : null} setView={setView} setSchema={setSchema} />
+          {visible.map((c) => (
+            <ColumnHeader key={c.id} col={c} index={db.schema.indexOf(c)} db={db} sort={view.sort?.prop === c.id ? view.sort : null} setView={setView} setSchema={setSchema} />
           ))}
           <button aria-label="Add a column" title="Add a column" onClick={addColumn} className="flex h-8 items-center justify-center border-l border-border hover:bg-hover">
             <Plus className="size-3.5" />
@@ -138,7 +160,7 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
                 <Maximize2 className="!size-3" /> Open
               </Button>
             </div>
-            {db.schema.map((c) => (
+            {visible.map((c) => (
               <div key={c.id} className="min-w-0 border-l border-border">
                 <PropEditor def={c} value={r.props[c.id]} onChange={(v) => setProp(r, c.id, v)} onOptions={(o) => setOptions(c.id, o)} className="rounded-none" />
               </div>
@@ -150,11 +172,89 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
             </div>
           </div>
         ))}
-        <button onClick={addRow} className="flex h-8 w-full items-center gap-1.5 px-3 text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
+        <button onClick={addRow} className="flex h-8 w-full items-center gap-1.5 border-t border-border px-3 text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
           <Plus className="size-3.5" /> New row
         </button>
+        <div className="grid h-8 items-center border-t border-border text-[12px] text-faint" style={{ gridTemplateColumns: cols }}>
+          <span className="px-3 tabular-nums">{rows.length === 1 ? '1 row' : `${rows.length} rows`}</span>
+          {visible.map((c) => (
+            <TotalCell key={c.id} col={c} what={(view.calcs?.[c.id] ?? 'none') as Calc} values={rows.map((r) => r.props[c.id])} onPick={(w) => setView({ calcs: { ...view.calcs, [c.id]: w } })} />
+          ))}
+          <span />
+        </div>
       </div>
     </div>
+  );
+}
+
+function TotalCell({ col, what, values, onPick }: { col: PropDef; what: Calc; values: (PropValue | undefined)[]; onPick(w: Calc): void }) {
+  const item = 'flex h-8 cursor-default items-center rounded-md px-2 outline-none data-[highlighted]:bg-hover';
+  const options = calcsFor(col.kind);
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="group/calc flex h-8 min-w-0 items-center justify-end gap-1 border-l border-border px-3 outline-none hover:bg-hover" aria-label={`Total for ${col.name}`}>
+        {what === 'none' ? (
+          <span className="opacity-0 group-hover/calc:opacity-100">Calculate</span>
+        ) : (
+          <>
+            <span className="truncate">{options.find((o) => o[0] === what)?.[1]}</span>
+            <span className="font-medium tabular-nums text-foreground">{calc(col.kind, what, values)}</span>
+          </>
+        )}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={2} className="z-50 w-44 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg animate-in fade-in">
+          {options.map(([w, label]) => (
+            <DropdownMenu.Item key={w} className={cn(item, w === what && 'font-medium text-signal')} onSelect={() => onPick(w)}>
+              {label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/* Calendar ----------------------------------------------------------------- */
+
+function CalendarLayout({ db, rows, view, setView, setProp, addRow }: { db: Page; rows: Page[]; view: DbView; setView(p: Partial<DbView>): void; setProp(r: Page, k: string, v: PropValue): void; addRow(p: Record<string, PropValue>): Promise<unknown> }) {
+  const { go } = useApp();
+  const dates = db.schema.filter((c) => c.kind === 'date');
+  const col = dates.find((c) => c.id === view.date_prop) ?? dates[0];
+  if (!col)
+    return (
+      <Empty icon={Calendar} title="No date column">
+        Add a Date column in the table to place rows on a calendar.
+      </Empty>
+    );
+  const status = db.schema.find((c) => c.kind === 'status' || c.kind === 'select');
+  const toneOf = (r: Page) => {
+    const name = status ? r.props[status.id] : null;
+    const color = status?.options.find((o) => o.name === name)?.color;
+    return color ? `${hueBg[color]} ${hueText[color]}` : undefined;
+  };
+  const items = rows.filter((r) => typeof r.props[col.id] === 'string' && r.props[col.id]).map((r) => ({ id: r.id, date: String(r.props[col.id]).slice(0, 10), title: r.title, tone: toneOf(r) }));
+  return (
+    <MonthCalendar
+      items={items}
+      onOpen={(it) => go({ name: 'page', id: it.id })}
+      onMove={(it, date) => {
+        const r = rows.find((x) => x.id === it.id);
+        if (r) setProp(r, col.id, date);
+      }}
+      onAdd={(date) => void addRow({ [col.id]: date }).then((r) => (r as { id?: string } | undefined)?.id && go({ name: 'page', id: (r as { id: string }).id }))}
+      header={
+        dates.length > 1 && (
+          <Select aria-label="Date column" className="h-7 w-40" value={col.id} onChange={(e) => setView({ date_prop: e.target.value })}>
+            {dates.map((d) => (
+              <option key={d.id} value={d.id}>
+                By {d.name}
+              </option>
+            ))}
+          </Select>
+        )
+      }
+    />
   );
 }
 
