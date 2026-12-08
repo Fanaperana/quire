@@ -1,0 +1,166 @@
+// A Markdown table drawn as an editable grid (like Notion's simple table): type in cells, add or
+// remove rows and columns, or turn it into a database for typed columns. Edits are written back
+// to the page's Markdown when focus leaves the table, so typing never jumps.
+import { Database, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { DropdownMenu } from 'radix-ui';
+import { useRef, useState, type KeyboardEvent } from 'react';
+import { parseTable, writeTable, type Grid } from '@/components/editor/md-table';
+import { Button } from '@/components/ui';
+import { api } from '@/lib/api';
+import { useApp } from '@/lib/store';
+import { useToast } from '@/lib/toast';
+import { cn, message } from '@/lib/utils';
+
+const item = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
+const panel = 'z-50 w-48 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg animate-in fade-in';
+
+export function TableEditor({ text, replace, pageId }: { text: string; replace(text: string | null): void; pageId: string }) {
+  const { refresh } = useApp();
+  const toast = useToast();
+  const [g, setG] = useState<Grid>(() => parseTable(text));
+  const dirty = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+  const n = g.header.length;
+
+  const commit = (next: Grid = g) => {
+    dirty.current = false;
+    replace(writeTable(next));
+  };
+  /** Structural edits write at once; cell typing waits for focus to leave the table. */
+  const change = (next: Grid, now = false) => {
+    setG(next);
+    if (now) commit(next);
+    else dirty.current = true;
+  };
+  const setCell = (r: number, c: number, v: string) => change(r < 0 ? { ...g, header: g.header.map((x, i) => (i === c ? v : x)) } : { ...g, rows: g.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) });
+  const addRow = (at = g.rows.length) => change({ ...g, rows: [...g.rows.slice(0, at), Array(n).fill(''), ...g.rows.slice(at)] }, true);
+  const delRow = (r: number) => change({ ...g, rows: g.rows.filter((_, i) => i !== r) }, true);
+  const addCol = (at = n) => change({ header: [...g.header.slice(0, at), `Column ${n + 1}`, ...g.header.slice(at)], rows: g.rows.map((row) => [...row.slice(0, at), '', ...row.slice(at)]) }, true);
+  const delCol = (c: number) => {
+    if (n <= 1) return replace(null);
+    change({ header: g.header.filter((_, i) => i !== c), rows: g.rows.map((row) => row.filter((_, i) => i !== c)) }, true);
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (r === g.rows.length - 1) addRow();
+      requestAnimationFrame(() => box.current?.querySelector<HTMLInputElement>(`[data-cell="${r + 1}-${c}"]`)?.focus());
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      box.current?.querySelector<HTMLInputElement>(`[data-cell="${r + (e.key === 'ArrowDown' ? 1 : -1)}-${c}"]`)?.focus();
+    }
+  };
+
+  const toDatabase = async () => {
+    try {
+      const schema = g.header.slice(1).map((h, i) => ({ id: `c${i + 1}`, name: h.trim() || `Column ${i + 2}`, kind: 'text' as const, options: [] }));
+      const r = await api.apply({ op: 'create_page', parent: pageId, kind: 'database', title: g.header[0]?.trim() || 'Table', schema });
+      const id = r?.id;
+      if (!id) return;
+      for (const row of g.rows) {
+        const props = Object.fromEntries(schema.map((s, i) => [s.id, row[i + 1]?.trim() || null]));
+        await api.apply({ op: 'create_page', parent: id, title: row[0] ?? '', props });
+      }
+      await api.apply({ op: 'update_page', id, patch: { view: { layout: 'table' } } });
+      replace(`{% database id="${id}" /%}`);
+      refresh();
+      toast('Turned into a database: change a column’s type from its header');
+    } catch (e) {
+      toast(message(e), 'error');
+    }
+  };
+
+  const cell = 'h-8 w-full min-w-0 bg-transparent px-2 text-[13px] outline-none focus:bg-card focus:ring-1 focus:ring-inset focus:ring-ring';
+  return (
+    <div
+      ref={box}
+      className="group/table my-1"
+      onBlur={(e) => {
+        if (dirty.current && !box.current?.contains(e.relatedTarget as Node | null)) commit();
+      }}
+    >
+      <div className="mb-1 flex h-7 items-center justify-end gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/table:opacity-100">
+        <Button variant="ghost" size="sm" className="h-6" onClick={() => void toDatabase()}>
+          <Database /> Turn into database
+        </Button>
+        <Button variant="ghost" size="sm" className="h-6 text-red hover:bg-red-soft" onClick={() => replace(null)} aria-label="Delete table">
+          <Trash2 />
+        </Button>
+      </div>
+      <div className="flex">
+        <div className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border">
+          <table className="w-full border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-muted/60">
+                {g.header.map((h, c) => (
+                  <th key={c} className="group/th relative border-b border-border p-0 text-left font-medium [&:not(:first-child)]:border-l">
+                    <input aria-label={`Header ${c + 1}`} data-cell={`-1-${c}`} value={h} onChange={(e) => setCell(-1, c, e.target.value)} onKeyDown={(e) => onKey(e, -1, c)} className={cn(cell, 'font-medium text-muted-foreground')} />
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger aria-label={`Column ${c + 1} actions`} className="absolute right-1 top-1.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground group-hover/th:opacity-100 data-[state=open]:opacity-100">
+                        <MoreHorizontal className="size-3.5" />
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.Content align="end" sideOffset={4} className={panel}>
+                          <DropdownMenu.Item className={item} onSelect={() => addCol(c)}>
+                            <Plus /> Insert column left
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item className={item} onSelect={() => addCol(c + 1)}>
+                            <Plus /> Insert column right
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                          <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => delCol(c)}>
+                            <Trash2 /> Delete column
+                          </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {g.rows.map((row, r) => (
+                <tr key={r} className="group/tr">
+                  {row.map((v, c) => (
+                    <td key={c} className="relative border-t border-border p-0 [&:not(:first-child)]:border-l">
+                      <input aria-label={`Row ${r + 1}, ${g.header[c] || `column ${c + 1}`}`} data-cell={`${r}-${c}`} value={v} onChange={(e) => setCell(r, c, e.target.value)} onKeyDown={(e) => onKey(e, r, c)} className={cell} />
+                      {c === n - 1 && (
+                        <DropdownMenu.Root>
+                          <DropdownMenu.Trigger aria-label={`Row ${r + 1} actions`} className="absolute right-1 top-1.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground group-hover/tr:opacity-100 data-[state=open]:opacity-100">
+                            <MoreHorizontal className="size-3.5" />
+                          </DropdownMenu.Trigger>
+                          <DropdownMenu.Portal>
+                            <DropdownMenu.Content align="end" sideOffset={4} className={panel}>
+                              <DropdownMenu.Item className={item} onSelect={() => addRow(r)}>
+                                <Plus /> Insert row above
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Item className={item} onSelect={() => addRow(r + 1)}>
+                                <Plus /> Insert row below
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                              <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => delRow(r)}>
+                                <Trash2 /> Delete row
+                              </DropdownMenu.Item>
+                            </DropdownMenu.Content>
+                          </DropdownMenu.Portal>
+                        </DropdownMenu.Root>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <button aria-label="Add a column" title="Add a column" onClick={() => addCol()} className="ml-1 flex w-6 items-center justify-center rounded-md text-faint opacity-0 hover:bg-hover hover:text-foreground focus:opacity-100 group-hover/table:opacity-100">
+          <Plus className="size-3.5" />
+        </button>
+      </div>
+      <button onClick={() => addRow()} className="mt-1 flex h-6 w-full items-center justify-center gap-1 rounded-md text-[12px] text-faint opacity-0 hover:bg-hover hover:text-foreground focus:opacity-100 group-hover/table:opacity-100">
+        <Plus className="size-3.5" /> Row
+      </button>
+    </div>
+  );
+}

@@ -21,6 +21,7 @@ import { rankGroups } from './link-rank';
 import { IMAGE_RE, SVG, links, type LinkKind } from './links';
 import { findBlocks, findDatabases, renderInner } from './markdoc';
 import { addSlot, removeSlot } from './slots';
+import { findTables } from './md-table';
 import './editor.css';
 
 const highlight = HighlightStyle.define([
@@ -216,7 +217,7 @@ class DatabaseWidget extends WidgetType {
     el.className = 'pg-db pg-block';
     el.dataset.db = this.id;
     el.contentEditable = 'false';
-    addSlot({ el, id: this.id });
+    addSlot({ el, id: this.id, kind: 'db' });
     // React fills the block later; tell CodeMirror when its height changes.
     this.observer = new ResizeObserver(() => view.requestMeasure());
     this.observer.observe(el);
@@ -228,6 +229,51 @@ class DatabaseWidget extends WidgetType {
   }
   get estimatedHeight() {
     return 260;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class TableWidget extends WidgetType {
+  private observer: ResizeObserver | null = null;
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(o: TableWidget) {
+    return o.text === this.text;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('div');
+    el.className = 'pg-mdtable pg-block';
+    el.contentEditable = 'false';
+    // The table's source range now (positions shift as the page changes).
+    const range = () => {
+      const pos = view.posAtDOM(el);
+      return findTables(view.state.doc.toString()).find((t) => t.from <= pos + 1 && t.to >= pos) ?? null;
+    };
+    addSlot({
+      el,
+      id: `table-${this.text.length}-${this.text.slice(0, 40)}`,
+      kind: 'table',
+      text: this.text,
+      replace: (text) => {
+        const r = range();
+        if (!r) return;
+        const end = text === null && view.state.doc.sliceString(r.to, r.to + 1) === '\n' ? r.to + 1 : r.to;
+        view.dispatch({ changes: { from: r.from, to: end, insert: text ?? '' } });
+      },
+    });
+    this.observer = new ResizeObserver(() => view.requestMeasure());
+    this.observer.observe(el);
+    return el;
+  }
+  destroy(el: HTMLElement) {
+    this.observer?.disconnect();
+    removeSlot(el);
+  }
+  get estimatedHeight() {
+    return 120;
   }
   ignoreEvent() {
     return true;
@@ -381,6 +427,10 @@ function blockDecos(state: EditorState): DecorationSet {
   for (const b of findBlocks(state.doc.toString())) {
     if (sel.some((r) => r.from <= b.to && r.to >= b.from)) continue;
     out.push(Decoration.replace({ widget: new CalloutWidget(b.type, b.title, b.inner, b.from), block: true }).range(b.from, b.to));
+  }
+  for (const t of findTables(state.doc.toString())) {
+    if (sel.some((r) => r.from <= t.to && r.to >= t.from)) continue;
+    out.push(Decoration.replace({ widget: new TableWidget(t.text), block: true }).range(t.from, t.to));
   }
   for (const d of findDatabases(state.doc.toString())) {
     if (sel.some((r) => r.from <= d.to && r.to >= d.from)) continue;

@@ -372,7 +372,7 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
         </div>
       </div>
       <AssetViewer asset={viewing} onClose={() => setViewing(null)} />
-      <InlineDatabases root={root} />
+      <InlineDatabases root={root} pageId={page.id} />
       {hover && (
         <FloatingPreview
           id={hover.id}

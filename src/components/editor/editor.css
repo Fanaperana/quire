@@ -386,3 +386,11 @@
   font-size: 13px;
   line-height: normal;
 }
+.pg-mdtable {
+  display: block;
+  width: 100%;
+  contain: inline-size;
+  cursor: default;
+  font-size: 13px;
+  line-height: normal;
+}

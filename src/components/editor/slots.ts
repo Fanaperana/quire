@@ -1,10 +1,16 @@
-// Places in the editor where React draws a live block (inline databases). The CodeMirror widget
-// registers its element here; the page renders a portal into each one.
+// Places in the editor where React draws a live block: inline databases and Markdown tables. The
+// CodeMirror widget registers its element here; the page renders a portal into each one.
 import { useSyncExternalStore } from 'react';
 
 export interface Slot {
   el: HTMLElement;
+  /** Database id, or the table's position key. */
   id: string;
+  kind: 'db' | 'table';
+  /** For a table: its Markdown source when the widget was drawn. */
+  text?: string;
+  /** For a table: replace its Markdown source in the editor (null removes the table). */
+  replace?(text: string | null): void;
 }
 
 let slots: Slot[] = [];
