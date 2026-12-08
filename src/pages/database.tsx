@@ -1,14 +1,15 @@
 // A database: rows are pages with properties. Table (inline editing, totals), board (drag
 // between groups), list and calendar layouts; filters, sorting and hidden columns. Columns can
 // be added, renamed, retyped, moved and deleted. Shown on its own page or inline in another.
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Upload, ArrowDown, ArrowUp, ArrowUpRight, Calendar, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Pin, PinOff, Upload, X, ArrowDown, ArrowUp, ArrowUpRight, Calendar, Kanban, List, Maximize2, Plus, Search, Table2, Trash2, Type } from 'lucide-react';
 import { applyFilters, calc, calcsFor, FilterButton, PropertiesButton, type Calc } from '@/components/db-tools';
 import { MonthCalendar } from '@/components/month-calendar';
 import { ColumnHeader, ResizeHandle } from '@/components/db-column';
 import { RowContextMenu, RowMenuButton } from '@/components/row-menu';
 import { CsvImportDialog, pickCsv } from '@/components/csv-import';
-import { DropdownMenu } from 'radix-ui';
-import { useEffect, useMemo, useState } from 'react';
+import { frozenCell, frozenRow, useFreezeOffsets, type Freeze } from '@/components/db-freeze';
+import { ContextMenu, DropdownMenu } from 'radix-ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PropEditor, PropValueView } from '@/components/props';
 import { Button, Checkbox, Empty, Input, Pill, Select, Tip } from '@/components/ui';
 import { api, type DbView, type Page, type PropDef, type PropValue, type SelectOption } from '@/lib/api';
@@ -111,7 +112,7 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
       </div>
       {layout === 'table' && (
         <>
-          <Table db={db} rows={paged} all={shown} view={view} setView={setView} setSchema={setSchema} setOptions={setOptions} setProp={setProp} addRow={() => void addRow()} />
+          <Table db={db} rows={paged} all={shown} inline={inline} view={view} setView={setView} setSchema={setSchema} setOptions={setOptions} setProp={setProp} addRow={() => void addRow()} />
           {pager}
         </>
       )}
@@ -155,6 +156,7 @@ interface TableProps {
   rows: Page[];
   /** Every row that passes search and filters (the table shows one page of them). */
   all: Page[];
+  inline?: boolean;
   view: DbView;
   setView(p: Partial<DbView>): void;
   setSchema(s: PropDef[]): void;
@@ -163,7 +165,7 @@ interface TableProps {
   addRow(): void;
 }
 
-function Table({ db, rows, all, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
+function Table({ db, rows, all, inline, view, setView, setSchema, setOptions, setProp, addRow }: TableProps) {
   const { change, openPeek, refresh } = useApp();
   const toast = useToast();
   const hidden = new Set(view.hidden ?? []);
@@ -172,6 +174,17 @@ function Table({ db, rows, all, view, setView, setSchema, setOptions, setProp, a
   const width = (id: string, fallback: string) => `var(--col-${id}, ${view.widths?.[id] ? `${view.widths[id]}px` : fallback})`;
   const cols = `32px ${width('title', 'minmax(240px,1.6fr)')} ${visible.map((c) => width(c.id, c.kind === 'checkbox' ? '90px' : c.kind === 'date' ? '150px' : 'minmax(150px,1fr)')).join(' ')} 40px`;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const freeze: Freeze = { cols: Math.min(view.freeze_cols ?? 0, visible.length + 1), rows: Math.min(view.freeze_rows ?? 0, rows.length) };
+  const box = useRef<HTMLDivElement>(null);
+  const offsets = useFreezeOffsets(box, freeze, [rows.length, cols]);
+  const fc = (i: number) => frozenCell(i, freeze, offsets);
+  /** "Freeze up to here" for grid track `track` (1 = Name), or "Unfreeze" when it is the edge. */
+  const colFreeze = (track: number) => ({ frozen: freeze.cols === track, toggle: () => setView({ freeze_cols: freeze.cols === track ? 0 : track }) });
+  const rowActions = (i: number) => [
+    freeze.rows === i + 1
+      ? { label: 'Unfreeze rows', icon: PinOff, run: () => setView({ freeze_rows: 0 }) }
+      : { label: i === 0 ? 'Freeze this row' : `Freeze rows 1–${i + 1}`, icon: Pin, run: () => setView({ freeze_rows: i + 1 }) },
+  ];
   // Rows that left the view (filtered, deleted) leave the selection too.
   const chosen = rows.filter((r) => selected.has(r.id));
   const toggle = (id: string) =>
@@ -213,27 +226,38 @@ function Table({ db, rows, all, view, setView, setSchema, setOptions, setProp, a
           </div>
         </div>
       )}
-    <div className="overflow-x-auto overflow-y-hidden rounded-lg border border-border">
-      <div className="min-w-fit" data-db-table>
-        <div className="grid h-8 items-center border-b border-border bg-muted/60 text-[12px] text-muted-foreground" style={{ gridTemplateColumns: cols }}>
-          <div className="flex h-8 items-center justify-center" title={allOn ? 'Select none' : 'Select all rows'}>
+    {/* One scroll box for both directions, so the header and frozen rows and columns can stick. */}
+    <div className={cn('overflow-auto overscroll-contain rounded-lg border border-border', inline ? 'max-h-[70vh]' : 'max-h-[calc(100vh-13rem)]')}>
+      <div ref={box} className="relative min-w-fit" data-db-table>
+        <div data-db-head className="db-fz sticky top-0 z-30 grid h-8 items-center border-b border-border text-[12px] text-muted-foreground [--tint:color-mix(in_oklab,var(--muted)_75%,transparent)]" style={{ gridTemplateColumns: cols }}>
+          <div {...fc(0)} className={cn('flex h-8 items-center justify-center', fc(0).className)} title={allOn ? 'Select none' : 'Select all rows'}>
             <Checkbox aria-label="Select all rows" checked={allOn ? true : chosen.length ? 'indeterminate' : false} onCheckedChange={() => setSelected(allOn || chosen.length ? new Set() : new Set(rows.map((r) => r.id)))} />
           </div>
-          <div className="relative flex h-8 min-w-0">
-            <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} />
+          <div {...fc(1)} className={cn('relative flex h-8 min-w-0', fc(1).className)}>
+            <HeaderCell label="Name" icon={Type} sort={view.sort?.prop === 'title' ? view.sort : null} onSort={(desc) => setView({ sort: desc === null ? null : { prop: 'title', desc } })} freeze={colFreeze(1)} />
             <ResizeHandle id="title" view={view} setView={setView} />
           </div>
-          {visible.map((c) => (
-            <ColumnHeader key={c.id} col={c} index={db.schema.indexOf(c)} db={db} rows={rows} sort={view.sort?.prop === c.id ? view.sort : null} view={view} setView={setView} setSchema={setSchema} />
+          {visible.map((c, j) => (
+            <ColumnHeader key={c.id} col={c} index={db.schema.indexOf(c)} db={db} rows={rows} sort={view.sort?.prop === c.id ? view.sort : null} view={view} setView={setView} setSchema={setSchema} freeze={colFreeze(j + 2)} cell={fc(j + 2)} />
           ))}
           <button aria-label="Add a column" title="Add a column" onClick={addColumn} className="flex h-8 items-center justify-center border-l border-border hover:bg-hover">
             <Plus className="size-3.5" />
           </button>
         </div>
-        {rows.map((r) => (
-          <RowContextMenu key={r.id} row={r}>
-            <div className={cn('group grid min-h-8 items-center border-b border-border text-[13px] last:border-b-0 hover:bg-hover/50', selected.has(r.id) && 'bg-signal-soft hover:bg-signal-soft')} style={{ gridTemplateColumns: cols }}>
-              <div className="flex h-8 items-center justify-center">
+        {rows.map((r, i) => {
+          const fr = frozenRow(i, freeze, offsets);
+          return (
+          <RowContextMenu key={r.id} row={r} extra={rowActions(i)}>
+            <div
+              data-db-row
+              className={cn(
+                'group grid min-h-8 items-center border-b border-border bg-[var(--tint)] text-[13px] last:border-b-0 [--tint:transparent] hover:[--tint:color-mix(in_oklab,var(--hover)_50%,transparent)]',
+                selected.has(r.id) && '[--tint:var(--signal-soft)] hover:[--tint:var(--signal-soft)]',
+                fr.className,
+              )}
+              style={{ gridTemplateColumns: cols, ...fr.style }}
+            >
+              <div {...fc(0)} className={cn('flex h-8 items-center justify-center', fc(0).className)}>
                 <Checkbox
                   aria-label={`Select ${r.title || 'Untitled'}`}
                   className={cn(!selected.has(r.id) && !chosen.length && 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100')}
@@ -241,23 +265,24 @@ function Table({ db, rows, all, view, setView, setSchema, setOptions, setProp, a
                   onCheckedChange={() => toggle(r.id)}
                 />
               </div>
-              <div className="flex h-8 min-w-0 items-center gap-1 pr-1">
+              <div {...fc(1)} className={cn('flex h-8 min-w-0 items-center gap-1 pr-1', fc(1).className)}>
                 <PageIcon icon={r.icon} className="size-4" />
                 <TitleCell row={r} onCommit={(title) => void change({ op: 'update_page', id: r.id, patch: { title } })} />
                 <Button variant="subtle" size="sm" className="h-6 px-1.5 text-[12px] opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => openPeek(r.id)} aria-label={`Open ${r.title || 'Untitled'}`}>
                   <Maximize2 className="!size-3" /> Open
                 </Button>
-                <RowMenuButton row={r} className="opacity-0 group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100" />
+                <RowMenuButton row={r} extra={rowActions(i)} className="opacity-0 group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100" />
               </div>
-              {visible.map((c) => (
-                <div key={c.id} className="min-w-0 border-l border-border">
+              {visible.map((c, j) => (
+                <div key={c.id} {...fc(j + 2)} className={cn('min-w-0 border-l border-border', fc(j + 2).className)}>
                   <PropEditor def={c} value={r.props[c.id]} onChange={(v) => setProp(r, c.id, v)} onOptions={(o) => setOptions(c.id, o)} className="rounded-none" />
                 </div>
               ))}
               <div className="h-8 border-l border-border" />
             </div>
           </RowContextMenu>
-        ))}
+          );
+        })}
         <button onClick={addRow} className="flex h-8 w-full items-center gap-1.5 border-t border-border px-3 text-[13px] text-faint hover:bg-hover hover:text-muted-foreground">
           <Plus className="size-3.5" /> New row
         </button>
@@ -412,6 +437,10 @@ function CalendarLayout({ db, rows, view, setView, setProp, addRow }: { db: Page
     <MonthCalendar
       items={items}
       onOpen={(it) => openPeek(it.id)}
+      wrapItem={(it, chip) => {
+        const r = rows.find((x) => x.id === it.id);
+        return r ? <RowContextMenu row={r}>{chip}</RowContextMenu> : chip;
+      }}
       onMove={(it, date) => {
         const r = rows.find((x) => x.id === it.id);
         if (r) setProp(r, col.id, date);
@@ -447,13 +476,41 @@ function TitleCell({ row, onCommit }: { row: Page; onCommit(t: string): void }) 
   );
 }
 
-function HeaderCell({ label, icon: Icon, sort, onSort }: { label: string; icon: typeof Type; sort: { desc: boolean } | null; onSort(desc: boolean | null): void }) {
+const menuItem = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
+const menuPanel = 'z-50 w-52 rounded-lg border border-border bg-popover p-1 text-[13px] shadow-lg animate-in fade-in';
+
+/** The Name column header: click to cycle the sort, right-click for sort and freeze. */
+function HeaderCell({ label, icon: Icon, sort, onSort, freeze }: { label: string; icon: typeof Type; sort: { desc: boolean } | null; onSort(desc: boolean | null): void; freeze: { frozen: boolean; toggle(): void } }) {
   return (
-    <button onClick={() => onSort(sort === null ? false : sort.desc ? null : true)} className="flex h-8 min-w-0 items-center gap-1.5 px-3 text-left hover:bg-hover" title="Sort">
-      <Icon className="size-3.5 shrink-0" />
-      <span className="truncate">{label}</span>
-      {sort && (sort.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
-    </button>
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>
+        <button onClick={() => onSort(sort === null ? false : sort.desc ? null : true)} className="flex h-8 min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-hover" title="Sort (right-click for more)">
+          <Icon className="size-3.5 shrink-0" />
+          <span className="truncate">{label}</span>
+          {freeze.frozen && <Pin className="size-3 shrink-0 text-faint" />}
+          {sort && (sort.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
+        </button>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className={menuPanel}>
+          <ContextMenu.Item className={menuItem} onSelect={() => onSort(false)}>
+            <ArrowUp /> Sort ascending
+          </ContextMenu.Item>
+          <ContextMenu.Item className={menuItem} onSelect={() => onSort(true)}>
+            <ArrowDown /> Sort descending
+          </ContextMenu.Item>
+          {sort && (
+            <ContextMenu.Item className={menuItem} onSelect={() => onSort(null)}>
+              <X /> Clear sort
+            </ContextMenu.Item>
+          )}
+          <ContextMenu.Separator className="my-1 h-px bg-border" />
+          <ContextMenu.Item className={menuItem} onSelect={freeze.toggle}>
+            {freeze.frozen ? <PinOff /> : <Pin />} {freeze.frozen ? 'Unfreeze columns' : 'Freeze Name column'}
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   );
 }
 

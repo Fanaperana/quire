@@ -35,6 +35,11 @@ export interface DbView {
   date_prop?: string;
   /** Rows per page in table and list layouts (0 = all). */
   page_size?: number;
+  /** Table: grid tracks kept in place on horizontal scroll (1 = Name, 2 = Name and the next
+   * shown column, ...). */
+  freeze_cols?: number;
+  /** Table: rows of the current page kept under the header on vertical scroll. */
+  freeze_rows?: number;
   /** Column widths in px by column id ('title' for Name). */
   widths?: Record<string, number>;
 }

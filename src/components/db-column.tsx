@@ -1,8 +1,8 @@
 // A database column's header: click for its menu (name, type, options, sort, insert, duplicate,
 // move, hide, delete), drag its right edge to resize. Type changes convert the existing values.
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowLeftToLine, ArrowRightToLine, Columns3, Copy, EyeOff, ListChecks, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowLeftToLine, ArrowRightToLine, Columns3, Copy, EyeOff, ListChecks, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { KIND_ICON, KIND_LABEL } from '@/components/props';
 import { Pill } from '@/components/ui';
 import { api, type DbView, type Hue, type Page, type PropDef, type PropKind, type PropValue, type SelectOption } from '@/lib/api';
@@ -53,7 +53,21 @@ export function convertValue(v: PropValue | undefined, from: PropKind, to: PropK
   }
 }
 
-export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSchema }: { col: PropDef; index: number; db: Page; rows: Page[]; sort: { desc: boolean } | null; view: DbView; setView(p: Partial<DbView>): void; setSchema(s: PropDef[]): void }) {
+export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSchema, freeze, cell }: {
+  col: PropDef;
+  index: number;
+  db: Page;
+  rows: Page[];
+  sort: { desc: boolean } | null;
+  view: DbView;
+  setView(p: Partial<DbView>): void;
+  setSchema(s: PropDef[]): void;
+  /** Freeze every column up to this one (or unfreeze when this is the frozen edge). */
+  freeze: { frozen: boolean; toggle(): void };
+  /** Sticky class and offset when this column is frozen. */
+  cell: { className?: string; style?: CSSProperties };
+}) {
+  const [open, setOpen] = useState(false);
   const { refresh } = useApp();
   const toast = useToast();
   const [name, setName] = useState(col.name);
@@ -119,11 +133,26 @@ export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSch
   };
 
   return (
-    <div className="relative flex h-8 min-w-0 border-l border-border">
-      <DropdownMenu.Root onOpenChange={(o) => !o && name.trim() && name !== col.name && update({ name: name.trim() })}>
-        <DropdownMenu.Trigger className="flex h-8 min-w-0 flex-1 items-center gap-1.5 px-3 text-left outline-none hover:bg-hover data-[state=open]:bg-hover" aria-label={`Column ${col.name}`}>
+    <div style={cell.style} className={cn('relative flex h-8 min-w-0 border-l border-border', cell.className)}>
+      <DropdownMenu.Root
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (!o && name.trim() && name !== col.name) update({ name: name.trim() });
+        }}
+      >
+        <DropdownMenu.Trigger
+          // Right-click opens the same menu as a click.
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setOpen(true);
+          }}
+          className="flex h-8 min-w-0 flex-1 items-center gap-1.5 px-3 text-left outline-none hover:bg-hover data-[state=open]:bg-hover"
+          aria-label={`Column ${col.name}`}
+        >
           <Icon className="size-3.5 shrink-0" />
           <span className="truncate">{col.name}</span>
+          {freeze.frozen && <Pin className="size-3 shrink-0 text-faint" aria-label="Frozen up to here" />}
           {sort && (sort.desc ? <ArrowDown className="size-3 shrink-0" /> : <ArrowUp className="size-3 shrink-0" />)}
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -205,6 +234,9 @@ export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSch
             </DropdownMenu.Item>
             <DropdownMenu.Item className={item} onSelect={() => setView({ hidden: [...(view.hidden ?? []), col.id] })}>
               <EyeOff /> Hide column
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className={item} onSelect={freeze.toggle}>
+              {freeze.frozen ? <PinOff /> : <Pin />} {freeze.frozen ? 'Unfreeze columns' : 'Freeze up to this column'}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="my-1 h-px bg-border" />
             <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={remove}>

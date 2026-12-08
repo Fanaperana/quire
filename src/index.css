@@ -225,3 +225,15 @@ html[data-motion='reduce'] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
+
+/* Frozen database cells and rows (db-freeze.ts) are sticky, so they need an opaque background:
+   the page background plus the row's tint (--tint: hover, selection or header shade). */
+.db-fz {
+  background: linear-gradient(var(--tint, transparent), var(--tint, transparent)), var(--background);
+}
+.db-fz-edge-x {
+  box-shadow: 6px 0 8px -6px rgb(0 0 0 / 0.22);
+}
+.db-fz-edge-y {
+  box-shadow: 0 6px 8px -6px rgb(0 0 0 / 0.22);
+}

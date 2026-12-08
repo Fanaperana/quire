@@ -1,7 +1,7 @@
 // A month grid: items sit on their date, drag one to another day to move it, "+" adds one.
 // Used by the Calendar screen and by a database's calendar layout.
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
@@ -20,7 +20,16 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export function MonthCalendar({ items, onOpen, onMove, onAdd, compact, header }: { items: CalItem[]; onOpen(item: CalItem): void; onMove?(item: CalItem, date: string): void; onAdd?(date: string): void; compact?: boolean; header?: ReactNode }) {
+export function MonthCalendar({ items, onOpen, onMove, onAdd, compact, header, wrapItem }: {
+  items: CalItem[];
+  onOpen(item: CalItem): void;
+  onMove?(item: CalItem, date: string): void;
+  onAdd?(date: string): void;
+  compact?: boolean;
+  header?: ReactNode;
+  /** Wrap each item's chip, e.g. in its right-click menu. */
+  wrapItem?(item: CalItem, chip: ReactNode): ReactNode;
+}) {
   const [cursor, setCursor] = useState(() => {
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -113,7 +122,8 @@ export function MonthCalendar({ items, onOpen, onMove, onAdd, compact, header }:
                   </button>
                 )}
               </div>
-              {(open.has(key) ? list : list.slice(0, max)).map((it) => (
+              {(open.has(key) ? list : list.slice(0, max)).map((it) => {
+                const chip = (
                 <button
                   key={it.id}
                   draggable={!!onMove}
@@ -130,7 +140,9 @@ export function MonthCalendar({ items, onOpen, onMove, onAdd, compact, header }:
                   {it.icon}
                   <span className="truncate">{it.title || 'Untitled'}</span>
                 </button>
-              ))}
+                );
+                return wrapItem ? <Fragment key={it.id}>{wrapItem(it, chip)}</Fragment> : chip;
+              })}
               {list.length > max && (
                 <button onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(key)) n.delete(key); else n.add(key); return n; })} className="w-fit rounded px-1 text-left text-[11px] text-faint hover:bg-hover hover:text-foreground">
                   {open.has(key) ? 'Show less' : `+${list.length - max} more`}
