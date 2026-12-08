@@ -174,7 +174,9 @@ pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
 }
 
 fn snippet(body: &str, word: &str) -> String {
-    let line = body.lines().find(|l| l.to_lowercase().contains(word)).or_else(|| body.lines().find(|l| !l.trim().is_empty())).unwrap_or("");
+    // Markdoc tag lines (`{% callout %}`) are markup, not text worth showing.
+    let text = |l: &&str| !l.trim().is_empty() && !l.trim_start().starts_with("{%");
+    let line = body.lines().filter(text).find(|l| !word.is_empty() && l.to_lowercase().contains(word)).or_else(|| body.lines().find(text)).unwrap_or("");
     let l = match tasks::parse_line(line) {
         Some((_, _, rest)) => rest,
         None => line.trim().trim_start_matches(['#', '-', '*', '>', ' ']),
@@ -279,6 +281,9 @@ mod tests {
     fn snippets_read_plainly() {
         assert_eq!(snippet("- [ ] Call [[page:ab12|Bank]] now", "call"), "Call Bank now");
         assert_eq!(snippet("## See [[Plans]] and [[x", "see"), "See Plans and [[x");
+        assert_eq!(snippet("{% callout type=\"note\" %}
+Go/no-go check
+{% /callout %}", ""), "Go/no-go check");
     }
 
     #[test]
