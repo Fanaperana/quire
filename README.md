@@ -1,102 +1,80 @@
 # Quire
 
+[![CI](https://github.com/Fanaperana/quire/actions/workflows/ci.yml/badge.svg)](https://github.com/Fanaperana/quire/actions/workflows/ci.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)
+![Rust 2024](https://img.shields.io/badge/Rust-2024_edition-B7410E?logo=rust&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![Encryption](https://img.shields.io/badge/encryption-XChaCha20--Poly1305_%2B_Argon2id-2E7D32)
+![Platforms](https://img.shields.io/badge/platforms-Windows_%7C_macOS_%7C_Linux-lightgrey)
+
 Encrypted, local-first notes, docs and project management in one desktop app. Pages nest inside
 pages like Notion, the editor is Markdown with live preview like Obsidian (CodeMirror 6 +
-Markdoc), and any page can be a database shown as a table, board or list. Every checklist item in
-every page is a task. The whole workspace lives in an encrypted vault folder on your computer, and
-agents such as Claude Code can read and write it through a local MCP server with scoped tokens.
+Markdoc), and any page can hold a database shown as a table, board, list or calendar. Every
+checklist item is a task. The whole workspace lives in an encrypted vault folder on your computer,
+and AI agents such as Claude Code can read and write it through a local MCP server with scoped
+tokens.
 
 It is for one person who keeps secrets next to their notes (accounts, plans, documents) and wants
 Notion's structure without giving the text to a cloud.
 
-![A page in the editor, light theme](docs/screenshots/page-light.png)
-![A project database as a board, dark theme](docs/screenshots/board-dark.png)
-![The Calendar with tasks and database rows, dark theme](docs/screenshots/calendar-dark.png)
+**[Read the user manual →](docs/manual/README.md)**
+
+![A page with a simple table and an inline database, dark theme](docs/screenshots/page-dark.png)
+
+| | |
+| --- | --- |
+| ![A project database as a board](docs/screenshots/board-dark.png) | ![1,200 imported rows with frozen columns and rows](docs/screenshots/table-dark.png) |
+| ![Tasks and database rows on the Calendar](docs/screenshots/calendar-dark.png) | ![The same app in the light theme](docs/manual/images/05-page-editor.png) |
 
 ## Features
 
-- **Side peek.** Clicking a linked page, a sub-page, a database row or a task opens it in a
-  drawer on the right, fully editable, with "Open as full page" (Ctrl/⌘+click goes straight to
-  the full page). Drag its edge to resize; Esc closes it. Resting the pointer on a link shows a
-  preview card with the page's place, properties and first lines.
-- **Pages in pages.** A sidebar tree you can drag to reorder or nest, favorites, duplicate, trash
-  with restore, and delete for good.
-- **Tags.** Any page can have tags (under its title: pick an existing one or type a new one).
-  The Tags screen and the sidebar's Tags section filter pages by one or more tags (pages must have
-  all of them) and list open tasks with the same `#tags`. Rename or remove a tag across the vault;
-  search with `#tag` in Ctrl/⌘ K. Agents can read and set tags over MCP.
-- **Editor.** Markdown that formats as you type; the marks show only on the line you are editing.
-  `/` opens a block menu (headings, lists, checklists, code, tables, callouts, a new sub-page, a
-  new database, attach a file). `[[` links another page and can create one; links show as chips and
-  each page lists the pages that link to it. Markdoc `{% callout %}` blocks render in place.
-- **Tasks.** `- [ ] Pay rent @2026-12-31 !high #home` anywhere is a task with a due date,
-  priority and tag. The Tasks view groups every task in the vault by Overdue, Today, Next 7 days,
-  Later and No date. Ticking it there edits the page.
-- **Databases.** Typed columns (text, number, select, multi-select, status, date, checkbox,
-  person, URL). Four layouts: a table with inline editing, sorting, column totals (sum, average,
-  min, max, filled, percent checked, earliest, latest) and column rename, retype, move, hide and
-  delete; a board grouped by status or select with drag between lanes; a list; and a month
-  calendar where rows can be dragged to another day. Delete or duplicate a row from its `⋯`
-  button or by right-clicking it; tick several rows to delete them at once (they go to the Trash). Filter rules (is, contains, before, after,
-  empty, …) apply to every layout. Columns: rename, change type (existing values are converted;
-  a text column turned into a select gets its values as options), edit a select or status
-  column's options (rename updates every row, recolour, remove, add), insert left or right,
-  duplicate with values, move, hide, delete, and drag the header edge to resize. Each row is a page with its own properties and text. In a
-  database with a Status column, rows with a date also show in Tasks and the Calendar (a plain
-  table of dated records, such as imported orders, does not fill your task list). Tables show 20
-  rows per page by default: pick 5, 10, 20 or All, or Custom to type any count up to 10,000.
-  First, previous, next and last page buttons move between pages; the search box and filters work on every row, not only the current page.
-  **Freeze** columns and rows so they stay in view: "Freeze up to this column" in a column's menu
-  (right-click the Name header for Name alone), and "Freeze this row" or "Freeze rows 1–N" in a
-  row's menu. The header row always stays at the top; the table scrolls in its own box (up to
-  70% of the window inline, the window height on a database page). Saved per table.
-- **CSV import.** `/` → **Import CSV…** in a page makes a new inline database from a file; the
-  **Import** button in a database's toolbar adds a file's rows to it. A preview shows the first
-  rows. The separator (comma, semicolon, tab, pipe), a UTF-8 BOM and quoted cells are detected,
-  and each column's type is guessed (date, number, checkbox, URL, select, text); you can change
-  any type and pick the row-name column. Importing into an existing database maps each CSV column
-  to a column, the row name, or Skip (same names are matched for you); new select values become
-  options. Up to 50,000 rows per file; 1,200 rows import in one change. The file is read, not
-  stored.
-- **Right-click menus.** Right-click opens the same actions as the `⋯` button everywhere one
-  exists: pages in the sidebar, on Home, in sub-page and "Linked from" lists and on the Tags
-  screen; database rows in every layout (table, list, board, calendar); column headers; tags;
-  tasks in Home, Tasks and the Calendar (open, mark done, due today or tomorrow, remove the date);
-  and simple-table cells (insert or delete rows and columns). Editor text keeps the system menu
-  (cut, copy, paste).
-- **Simple tables.** A Markdown table (`/` → Simple table) shows as an editable grid: type in
-  cells (saved as you type, about 300 ms after the last key), Enter and arrows move, insert or
-  delete rows and columns, or **Turn into database** for typed columns. It stays plain Markdown.
-- **Inline databases.** Type `/` and pick **Database: table**, **board**, **list** or **calendar**
-  to put a live database inside any page, like Notion; it is a Markdoc `{% database id="…" /%}`
-  block. **Database: full page** makes one as a sub-page. Column edits that touch many rows are
-  saved as one change.
-- **Calendar.** Every dated checklist task and database row on a month grid. Drag to reschedule
-  (the `@date` in the page text moves with it); "+" on a day adds a task to an Inbox page.
-- **Example workspace.** New vaults can start with "Example: Launch a product": a project
-  database (table and board), a content calendar database, kickoff notes with action items and a
-  weekly review template, all with dates around today. Add it later from Home or the Ctrl/⌘ K
-  palette.
+Each feature links to its chapter in the [manual](docs/manual/README.md).
+
+- **[Pages in pages](docs/manual/02-pages-and-editor.md#pages-in-pages).** A sidebar tree you can
+  drag to reorder or nest, favorites, duplicate, trash with restore, and delete for good.
+- **[Editor](docs/manual/02-pages-and-editor.md#writing).** Markdown that formats as you type; the
+  marks show only on the line you edit. `/` opens a block menu; `[[` links pages (and makes new
+  ones); Markdoc `{% callout %}` blocks render in place; each page lists its backlinks.
+- **[Side peek and previews](docs/manual/02-pages-and-editor.md#links-between-pages).** A link, a
+  sub-page, a row or a task opens in an editable drawer on the right, with "Open as full page".
+  Resting on a link shows a preview card.
+- **[Simple tables](docs/manual/02-pages-and-editor.md#simple-tables).** A Markdown table edited
+  as a grid, saved as you type, with **Turn into database**.
+- **[Tasks](docs/manual/03-tasks-and-calendar.md).** `- [ ] Pay rent @2026-12-31 !high #home` on
+  any page is a task with a due date, priority and tag. The Tasks screen groups them by Overdue,
+  Today, Next 7 days, Later and No date.
+- **[Calendar](docs/manual/03-tasks-and-calendar.md#the-calendar).** Every dated task and database
+  row on a month grid; drag to reschedule (the `@date` in the page text moves with it).
+- **[Databases](docs/manual/04-databases.md).** Typed columns (text, number, select,
+  multi-select, status, date, checkbox, person, URL) and four layouts: table, board, list and
+  calendar. Rename, retype (values convert), edit options, insert, duplicate, move, hide, resize
+  and delete columns; sort, filter, search and column totals. Every row is a page with its own
+  text.
+- **[Pages of rows and frozen panes](docs/manual/04-databases.md#pages-of-rows).** 5, 10, 20, All
+  or any number of rows per page; search and filters run over every row. Freeze columns up to any
+  column and the first rows, like a spreadsheet.
+- **[CSV import](docs/manual/04-databases.md#import-a-csv-file).** Make a database from a CSV file,
+  or add a file's rows to one. The separator, BOM and quotes are detected, column types are
+  guessed, and columns map by name. 1,200 rows import as one change.
+- **[Tags and search](docs/manual/05-tags-and-search.md).** Tag pages, filter by several tags,
+  rename or merge tags across the vault; Ctrl/⌘ K searches titles and text and runs commands.
+- **Right-click everywhere.** Pages, rows, columns, tags, tasks, calendar items and table cells
+  have the same actions on right-click as on their `⋯` button.
+- **[Agents over MCP](docs/manual/06-settings.md#agents-mcp).** A server on `127.0.0.1:47834`.
+  Each token is limited to one page and everything under it (or the whole vault), read-only or
+  read-write; other pages do not exist for that agent. Agent changes go through the same change log.
+- **[Security](docs/manual/06-settings.md#security).** Passphrase plus a recovery key shown once,
+  auto-lock after idle time, passphrase change, and an encrypted
+  [activity log](docs/manual/06-settings.md#activity) that never holds page text.
+- **[Appearance](docs/manual/06-settings.md#appearance).** Light, dark or system theme; eight
+  accent colours; four surface tones; UI scale 80–150%; editor text size; page width; reduce motion.
 - **Files.** Paste, drop or attach files; images show inline. They are encrypted into the vault and
-  served to the window from memory, never written to disk in plaintext. "Save a copy…" exports one.
-- **Search.** Ctrl/⌘ K searches titles and text and runs commands.
-- **Pickers.** Dates use the shadcn/ui Calendar (react-day-picker) in a popover with Today,
-  Tomorrow and Clear; dropdowns use shadcn's Radix Select and checkboxes its Radix Checkbox, all
-  styled to match the app in light and dark. No native OS date, select or checkbox popups.
-- **Agents (MCP).** Settings → Agents runs an MCP server on `127.0.0.1:47834`. Each token is
-  limited to one page and everything under it (or the whole vault), read-only or read-write. Pages
-  outside a token's scope do not exist for that agent. Changes by agents go through the same change
-  log and show in the activity list with the token's name, and the open window refreshes.
-- **Security.** Passphrase plus a recovery key shown once, auto-lock after idle time, change the
-  passphrase, and an encrypted activity log.
-- **Settings** in tabs: Vault, Security, Appearance, Agents and Activity.
-- **Appearance.** Light, dark or system theme; eight accent colours; warm, cool, neutral or
-  true-black surfaces; UI scale from 80% to 150% (Ctrl/⌘ + / − / 0 anywhere); editor text size;
-  page width; reduce motion. Kept per device, not in the vault.
-- **Activity.** In Settings → Activity: what happened on this device,
-  grouped by day, with repeated saves of one page folded into a single line with a count, the
-  page names (click to peek), which agent made a change, and filters for pages, tasks, files,
-  agents and security. It never records page text.
+  served to the window from memory, never written to disk in plaintext.
+- **Example workspace.** New vaults can start with "Example: Launch a product": a project
+  database (table and board), a content calendar, kickoff notes with action items and a weekly
+  review template, all dated around today.
 
 ## How the vault is stored
 
@@ -109,10 +87,9 @@ A vault is a folder:
 | `blobs/ab/<hash>` | Attachment bytes, encrypted and content-addressed. |
 | `local/` | This device only: device id, encrypted activity log, sealed agent token hashes. |
 
-The crypto is the same scheme as Dossier, the author's document vault (Argon2id at
-64 MiB, 3 passes; BLAKE3-derived sub-keys; the object name is the AAD, so files cannot be swapped).
-Measured on the test vault used for the screenshots: no title, page text, file name or token name
-appears in any file of the folder (checked with `grep -r`).
+Argon2id runs at 64 MiB and 3 passes; sub-keys come from BLAKE3; each object's name is its AAD, so
+encrypted files cannot be swapped. Measured on a test vault: no title, page text, file name or
+token name appears in any file of the folder (checked with `grep -r`).
 
 One file per page keeps the folder friendly to backups and file sync. Groundwork for a self-hosted
 cloud is in the repo but not in the app yet: `crates/core/src/sync.rs` (folder and server remotes,
@@ -123,25 +100,30 @@ ciphertext). Both are tested; neither has UI.
 
 - Rust 1.85 or newer (edition 2024), with the platform's C toolchain
 - Node 20+ and pnpm 10
-- Tauri v2 system dependencies: <https://v2.tauri.app/start/prerequisites/>
+- Tauri v2 system dependencies: <https://v2.tauri.app/start/prerequisites/> (on Linux:
+  `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libxdo-dev`)
 
-Windows, macOS and Linux are the targets. It has been built and tested on Windows 11 only so far.
+Windows, macOS and Linux are the targets. The app has been run and tested by hand on Windows 11;
+CI builds and tests the Rust workspace on Linux and Windows.
 
-## Run
+## Install and run
 
 ```bash
+git clone https://github.com/Fanaperana/quire.git
+cd quire
 pnpm install
 pnpm tauri dev
 ```
 
-Build an installer with `pnpm build:app`.
+The first build compiles the Rust workspace and takes a few minutes. Build an installer with
+`pnpm build:app` (output in `target/release/bundle/`).
 
 For UI tests driven by an agent, `pnpm dev:app` adds the debug-only Tauri MCP bridge
 (`tauri-plugin-mcp-bridge`, 127.0.0.1 only, never in release builds).
 
 ### Connect Claude Code
 
-Settings → Agents → New token…, pick the pages and the access, then run the command the dialog
+Settings → Agents → **New token…**, pick the pages and the access, then run the command the dialog
 shows:
 
 ```bash
@@ -155,28 +137,31 @@ name), `trash_page`. The server answers only while the vault is unlocked.
 ## Tests
 
 ```bash
+pnpm build            # the Rust shell embeds dist/, so build the UI first
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-41 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
-search and backlinks, agent token scopes, every MCP tool, and two devices syncing through a folder
-and through a live server, task rescheduling, tags (normalising, rename and merge, `#tag` search, over MCP), and the example workspace (every link and inline
-database in it points at a real page). The UI was tested by hand through the Tauri MCP bridge: creating,
-unlocking (passphrase and recovery key), editing, `/` and `[[`, ticking tasks, databases (table,
-board drag, row pages), attachments, trash, search, agent tokens and auto-lock.
+44 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks and
+rescheduling, search and backlinks, tags, CSV parsing and type guessing, agent token scopes, every
+MCP tool, two devices syncing through a folder and through a live server, and the example workspace
+(every link and inline database in it points at a real page). The UI is tested from the user's side
+through the Tauri MCP bridge: creating and unlocking vaults, editing, `/` and `[[`, tasks,
+databases (layouts, columns, filters, pages of rows, freezing, CSV import), right-click menus,
+attachments, trash, search, agent tokens and auto-lock.
 
 ## Layout
 
 ```
-crates/core     all logic: crypto, vault, change log, queries, tasks, tokens, sync
+crates/core     all logic: crypto, vault, change log, queries, tasks, tags, CSV import, tokens, sync
 crates/mcp      the MCP server for agents (axum, 127.0.0.1)
 crates/server   sync server for a later self-hosted cloud (not used by the app yet)
 src-tauri       thin Tauri shell: commands, quire:// protocol for attachments, auto-lock
-src             React 19 + Tailwind 4 UI (sparse-skills `ui` style)
-  components/editor   CodeMirror 6 live preview, Markdoc blocks, links
-  pages               home, page, database, tasks, trash, settings, lock
+src             React 19 + Tailwind 4 UI
+  components/editor   CodeMirror 6 live preview, Markdoc blocks, links, tables
+  pages               home, page, database, tasks, calendar, tags, trash, settings, lock
+docs/manual     the user manual, with screenshots
 ```
 
 ## Known limits
@@ -186,9 +171,10 @@ src             React 19 + Tailwind 4 UI (sparse-skills `ui` style)
 - No cloud sync in the app yet; see above.
 - Search is a plain word match over titles and text, held in memory after unlock; fine for
   thousands of pages, not measured beyond that.
-- The editor's `/` and `[[` menus need a real keyboard; they were tested through `insertText`.
+- Only the database Table layout can freeze columns and rows; simple Markdown tables cannot.
 - PDFs preview through the web view's built-in viewer; other file types export only.
+- Built and hand-tested on Windows 11 only; macOS and Linux builds are not tested by hand yet.
 
 ## License
 
-MIT
+[MIT](LICENSE)

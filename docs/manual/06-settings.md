@@ -1,0 +1,87 @@
+# 6. Settings, security and agents
+
+[Manual home](README.md) · Previous: [Tags and search](05-tags-and-search.md)
+
+Open **Settings** in the sidebar. It has five tabs on the left.
+
+## Vault
+
+The vault's name, its folder, how much it holds, this device's id, and the encryption it uses.
+
+![Settings → Vault](images/25-settings-vault.png)
+
+To back up a vault, copy its folder while Quire is closed or the vault is locked. The copy stays
+encrypted and opens with the same passphrase or recovery key.
+
+## Security
+
+![Settings → Security](images/26-settings-security.png)
+
+- **Passphrase → Change…**: type the current passphrase (or the recovery key, if you forgot the
+  passphrase) and a new one two times. The recovery key stays the same.
+- **Lock when idle for**: 5, 15 or 30 minutes, 1 or 4 hours, or Never. After this time with no
+  use, Quire locks the vault and clears it from memory.
+- **Lock now**: locks at once. Ctrl/⌘ Shift L does the same from anywhere.
+
+## Appearance
+
+These settings belong to this computer, not to the vault.
+
+![Settings → Appearance](images/27-settings-appearance.png)
+
+| Setting | Choices |
+| --- | --- |
+| Theme | System, Light or Dark (the moon/sun icon at the bottom of the sidebar also switches) |
+| Accent colour | Eight colours for buttons, selection, focus and the today marker |
+| Surfaces | Warm, Cool, Neutral or Black backgrounds |
+| UI scale | 80% to 150%; Ctrl/⌘ + and − change it anywhere, Ctrl/⌘ 0 resets |
+| Editor text size | The size of page text only |
+| Page width | Normal, Wide or Full width |
+| Reduce motion | Turns off fades and slides |
+
+**Reset to defaults** puts every appearance setting back.
+
+## Agents (MCP)
+
+Quire can let AI agents on this computer, such as Claude Code or Claude Desktop, read and write your
+pages through the Model Context Protocol (MCP). The server listens only on `127.0.0.1` (this
+computer) and only while the vault is unlocked.
+
+![Settings → Agents](images/28-settings-agents.png)
+
+1. Turn on **Let agents … read and write pages**. The address of the server shows under it.
+2. Click **New token…**.
+3. Give the token a **Name**. The activity log shows it next to every change the agent makes.
+4. Choose the **Pages**: the whole vault, or one page and everything under it. Pages outside the
+   choice do not exist for that agent.
+5. Choose the **Access**: **Read only** (search, read pages and tasks) or **Read and write** (also
+   create and edit pages, rows and tasks).
+6. Click **Create token**.
+
+![A new token for Claude Code, limited and read-only](images/30-new-token.png)
+
+The next dialog shows the token and a ready command **one time only**. Copy the command and run it
+in a terminal to connect Claude Code:
+
+```bash
+claude mcp add --transport http quire http://127.0.0.1:47834/mcp --header "Authorization: Bearer qk_…"
+```
+
+> **Treat a token like a password.** Anyone with it can use the vault within its limits while the
+> vault is unlocked. Revoke a token you no longer use with the bin icon next to it.
+
+Agent tools: `search_pages`, `list_pages`, `read_page`, `list_tasks`, and with write access
+`create_page`, `update_page`, `set_task`, `add_row`, `update_row` and `trash_page`. Changes by an
+agent show in the open window at once.
+
+## Activity
+
+A record of what happened in this vault on this device, newest first. It is encrypted in the vault
+folder and never holds page text.
+
+![Settings → Activity](images/29-settings-activity.png)
+
+- Filters at the top: **All**, **Pages**, **Tasks**, **Files**, **By agents**, **Security**.
+- Many saves of one page in a row fold into one line with a count, for example "× 6".
+- Click a page name to open it in the side peek.
+- A change by an agent shows the token's name.
