@@ -177,7 +177,7 @@ export function CommandPalette({ open, setOpen, commands, results }: { open: boo
             <Command.List className="max-h-[420px] overflow-auto p-1">
               <Command.Empty className="py-6 text-center text-[13px] text-muted-foreground">No results.</Command.Empty>
               {results?.(q)}
-              <Command.Group heading="Commands" className={groupClass}>
+              {shown.length > 0 && <Command.Group heading="Commands" className={groupClass}>
                 {shown.map((c) => (
                   <Command.Item
                     key={c.id}
@@ -192,7 +192,7 @@ export function CommandPalette({ open, setOpen, commands, results }: { open: boo
                     {c.label}
                   </Command.Item>
                 ))}
-              </Command.Group>
+              </Command.Group>}
             </Command.List>
           </Command>
         </Dialog.Content>

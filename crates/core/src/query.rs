@@ -155,8 +155,30 @@ pub fn search(st: &State, q: &str, limit: usize) -> Vec<Hit> {
 
 fn snippet(body: &str, word: &str) -> String {
     let line = body.lines().find(|l| l.to_lowercase().contains(word)).or_else(|| body.lines().find(|l| !l.trim().is_empty())).unwrap_or("");
-    let l = line.trim().trim_start_matches(['#', '-', '*', '>', ' ']);
-    l.chars().take(160).collect()
+    let l = match tasks::parse_line(line) {
+        Some((_, _, rest)) => rest,
+        None => line.trim().trim_start_matches(['#', '-', '*', '>', ' ']),
+    };
+    plain_links(l).chars().take(160).collect()
+}
+
+/// `[[page:id|Label]]` and `[[Title]]` read as their labels.
+fn plain_links(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("[[") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 2..];
+        let Some(j) = after.find("]]") else {
+            out.push_str(&rest[i..]);
+            return out;
+        };
+        let inner = &after[..j];
+        out.push_str(inner.rsplit('|').next().filter(|_| inner.contains('|')).unwrap_or(inner.split_once(':').map_or(inner, |(_, t)| t)));
+        rest = &after[j + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Pages that link to `id` with `[[page:id…]]` or `[[Title]]`.
@@ -220,6 +242,12 @@ mod tests {
         assert_eq!(tree(&st).iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), vec!["Projects"]);
         assert!(all_tasks(&st).is_empty());
         assert_eq!(subtree(&st, &a), vec![a.clone(), b]);
+    }
+
+    #[test]
+    fn snippets_read_plainly() {
+        assert_eq!(snippet("- [ ] Call [[page:ab12|Bank]] now", "call"), "Call Bank now");
+        assert_eq!(snippet("## See [[Plans]] and [[x", "see"), "See Plans and [[x");
     }
 
     #[test]
