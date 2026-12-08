@@ -56,7 +56,7 @@ pub async fn csv_import_new(st: State<'_, AppState>, path: String, parent: Optio
             }
             let kind = kinds.get(i).copied().unwrap_or(PropKind::Text);
             let cells = column(&t, i);
-            let options = if matches!(kind, PropKind::Select | PropKind::Status | PropKind::MultiSelect) { csv_import::options(&cells) } else { vec![] };
+            let options = if matches!(kind, PropKind::Select | PropKind::Status | PropKind::MultiSelect) { csv_import::options(&cells, kind == PropKind::MultiSelect) } else { vec![] };
             let id = format!("c{}", i + 1);
             schema.push(PropDef { id: id.clone(), name: h.clone(), kind, options });
             cols.push((i, id, kind));
@@ -91,7 +91,7 @@ pub async fn csv_import_into(st: State<'_, AppState>, path: String, database: St
         for (i, m) in mapping.iter().enumerate() {
             let Some(col) = m.as_deref().and_then(|id| schema.iter_mut().find(|c| c.id == id)) else { continue };
             if matches!(col.kind, PropKind::Select | PropKind::Status | PropKind::MultiSelect) {
-                for o in csv_import::options(&column(&t, i)) {
+                for o in csv_import::options(&column(&t, i), col.kind == PropKind::MultiSelect) {
                     if !col.options.iter().any(|x| x.name == o.name) {
                         let color = o.color.clone();
                         col.options.push(SelectOption { name: o.name, color });

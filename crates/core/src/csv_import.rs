@@ -142,11 +142,13 @@ pub fn infer(cells: &[&str]) -> PropKind {
     PropKind::Text
 }
 
-/// Options for a select column: its distinct values, in first-seen order, with colours.
-pub fn options(cells: &[&str]) -> Vec<SelectOption> {
+/// Options for a select column: its distinct values, in first-seen order, with colours. A
+/// multi-select (`split`) reads each cell as a list separated by `;` or `,`.
+pub fn options(cells: &[&str], split: bool) -> Vec<SelectOption> {
     let mut out: Vec<SelectOption> = Vec::new();
     for c in cells.iter().map(|c| c.trim()).filter(|c| !c.is_empty()) {
-        for part in c.split([';', ',']).map(str::trim).filter(|p| !p.is_empty()) {
+        let parts: Vec<&str> = if split { c.split([';', ',']).map(str::trim).filter(|p| !p.is_empty()).collect() } else { vec![c] };
+        for part in parts {
             if !out.iter().any(|o| o.name == part) {
                 out.push(SelectOption { name: part.into(), color: HUES[out.len() % HUES.len()].into() });
             }
@@ -198,6 +200,8 @@ mod tests {
         assert_eq!(value("a; b", PropKind::MultiSelect), Some(json!(["a", "b"])));
         assert_eq!(value("", PropKind::Text), None);
         assert_eq!(parse_date("2026-13-01"), None);
-        assert_eq!(options(&["Open", "Done", "Open"]).iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), vec!["Open", "Done"]);
+        assert_eq!(options(&["Open", "Done, late", "Open"], false).iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), vec!["Open", "Done, late"]);
+        assert_eq!(options(&["a; b", "b"], true).iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), vec!["a", "b"]);
+        assert_eq!(options(&["Open", "Done", "Open"], false).iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), vec!["Open", "Done"]);
     }
 }
