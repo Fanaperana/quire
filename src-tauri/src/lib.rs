@@ -2,6 +2,7 @@
 //! web view through the `quire://` protocol (from memory, never from disk), auto-locks when
 //! idle, and syncs in the background when a remote is set.
 
+mod csv_cmds;
 mod protocol;
 mod settings;
 
@@ -35,14 +36,14 @@ pub struct AppState {
     last_sync: Mutex<Option<Result<Report, String>>>,
 }
 
-type Res<T> = Result<T, String>;
+pub(crate) type Res<T> = Result<T, String>;
 
-fn e(err: impl std::fmt::Display) -> String {
+pub(crate) fn e(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
 
 impl AppState {
-    fn vault(&self) -> Res<Arc<Vault>> {
+    pub(crate) fn vault(&self) -> Res<Arc<Vault>> {
         self.vault.read().map_err(e)?.clone().ok_or_else(|| "the vault is locked".to_string())
     }
 
@@ -64,7 +65,7 @@ impl AppState {
 }
 
 /// Run blocking core work off the UI thread.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> quire_core::Result<T> + Send + 'static) -> Res<T> {
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> quire_core::Result<T> + Send + 'static) -> Res<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(e)?.map_err(e)
 }
 
@@ -661,6 +662,9 @@ pub fn run() {
             recent,
             trash,
             pages_brief,
+            csv_cmds::csv_preview,
+            csv_cmds::csv_import_new,
+            csv_cmds::csv_import_into,
             tags_list,
             pages_with_tags,
             tasks,

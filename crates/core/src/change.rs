@@ -75,6 +75,11 @@ pub enum Change {
         database: String,
         rows: BTreeMap<String, BTreeMap<String, Value>>,
     },
+    /// Add many rows to a database at once (a CSV import): one change, one activity line.
+    ImportRows {
+        database: String,
+        rows: Vec<RowInput>,
+    },
     /// Rename a tag on every page that has it (merging into `to` if that tag exists).
     RenameTag {
         from: String,
@@ -93,6 +98,15 @@ pub enum Change {
     },
 }
 
+/// One row of an import: its name and property values by column id.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RowInput {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub props: BTreeMap<String, Value>,
+}
+
 impl Change {
     fn name(&self) -> &'static str {
         match self {
@@ -106,6 +120,7 @@ impl Change {
             Change::SetTask { .. } => "task.set",
             Change::SetTaskDue { .. } => "task.due",
             Change::UpdateRows { .. } => "rows.update",
+            Change::ImportRows { .. } => "rows.import",
             Change::RenameTag { .. } => "tag.rename",
             Change::RemoveTag { .. } => "tag.remove",
             Change::AddAsset { .. } => "asset.add",
@@ -275,6 +290,21 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
                 touch(v, &mut p);
                 save(v, Object::Page(p))?;
                 n += 1;
+            }
+            (Some(database), json!({ "rows": n }))
+        }
+        Change::ImportRows { database, rows } => {
+            let db = live_page(v, &database)?;
+            if db.kind != PageKind::Database {
+                return Err(Error::Invalid("that page is not a database".into()));
+            }
+            let mut order = next_order(v, Some(&database))?;
+            let now = crate::now();
+            let n = rows.len();
+            for r in rows {
+                let page = Page { id: crate::new_id(), parent: Some(database.clone()), title: r.title.trim().to_string(), props: r.props.into_iter().filter(|(_, val)| !val.is_null()).collect(), order, created_at: now.clone(), updated_at: now.clone(), rev: 1, device: v.device().to_string(), ..Default::default() };
+                order += 1.0;
+                save(v, Object::Page(page))?;
             }
             (Some(database), json!({ "rows": n }))
         }
@@ -518,6 +548,23 @@ mod tests {
         let clear = BTreeMap::from([(r1.clone(), BTreeMap::from([("status".to_string(), Value::Null)]))]);
         apply(&v, Change::UpdateRows { database: db, rows: clear }).unwrap();
         assert!(!v.state().unwrap().pages[&r1].props.contains_key("status"));
+    }
+
+    #[test]
+    fn import_rows_appends_in_order() {
+        let (_d, v) = test_vault();
+        let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+        create(&v, Some(&db), "Existing");
+        let rows = (0..3).map(|i| RowInput { title: format!("Row {i}"), props: BTreeMap::from([("due".to_string(), json!("2026-01-0{i}")), ("tags".to_string(), Value::Null)]) }).collect();
+        assert_eq!(apply(&v, Change::ImportRows { database: db.clone(), rows }).unwrap()["rows"], 3);
+        let st = v.state().unwrap();
+        let titles: Vec<String> = crate::query::rows(&st, &db).into_iter().map(|p| p.title).collect();
+        assert_eq!(titles, vec!["Existing", "Row 0", "Row 1", "Row 2"]);
+        assert!(crate::query::rows(&st, &db).iter().all(|p| !p.props.contains_key("tags")), "null values are not stored");
+        drop(st);
+        let page = create(&v, None, "Plain");
+        assert!(apply(&v, Change::ImportRows { database: page, rows: vec![] }).is_err());
+        assert_eq!(recent_audit(&v, 1).unwrap()[0].op, "page.create");
     }
 
     #[test]
