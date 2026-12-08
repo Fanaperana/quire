@@ -79,8 +79,12 @@ export function PagePreview({ id }: { id: string }) {
 }
 
 /** Wrap something that names a page to show its preview on hover. */
-export function PageHover({ id, children }: { id: string; children: ReactNode }) {
-  return <HoverPreview card={() => <PagePreview id={id} />}>{children}</HoverPreview>;
+export function PageHover({ id, children, side = 'right' }: { id: string; children: ReactNode; side?: 'top' | 'right' | 'bottom' | 'left' }) {
+  return (
+    <HoverPreview side={side} card={() => <PagePreview id={id} />}>
+      {children}
+    </HoverPreview>
+  );
 }
 
 /** The preview card floating next to a link chip in the editor (plain DOM chips, no Radix trigger). */

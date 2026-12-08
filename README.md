@@ -11,9 +11,14 @@ Notion's structure without giving the text to a cloud.
 
 ![A page in the editor, light theme](docs/screenshots/page-light.png)
 ![A project database as a board, dark theme](docs/screenshots/board-dark.png)
+![The Calendar with tasks and database rows, dark theme](docs/screenshots/calendar-dark.png)
 
 ## Features
 
+- **Side peek.** Clicking a linked page, a sub-page, a database row or a task opens it in a
+  drawer on the right, fully editable, with "Open as full page" (Ctrl/⌘+click goes straight to
+  the full page). Drag its edge to resize; Esc closes it. Resting the pointer on a link shows a
+  preview card with the page's place, properties and first lines.
 - **Pages in pages.** A sidebar tree you can drag to reorder or nest, favorites, duplicate, trash
   with restore, and delete for good.
 - **Editor.** Markdown that formats as you type; the marks show only on the line you are editing.
@@ -24,9 +29,20 @@ Notion's structure without giving the text to a cloud.
   priority and tag. The Tasks view groups every task in the vault by Overdue, Today, Next 7 days,
   Later and No date. Ticking it there edits the page.
 - **Databases.** Typed columns (text, number, select, multi-select, status, date, checkbox,
-  person, URL). Table with inline editing, sorting, and column rename, retype, move and delete;
-  a board grouped by status or select with drag between lanes; a list. Each row is a page with its
-  own properties and text. Rows with a status and a date also show in Tasks.
+  person, URL). Four layouts: a table with inline editing, sorting, column totals (sum, average,
+  min, max, filled, percent checked, earliest, latest) and column rename, retype, move, hide and
+  delete; a board grouped by status or select with drag between lanes; a list; and a month
+  calendar where rows can be dragged to another day. Filter rules (is, contains, before, after,
+  empty, …) apply to every layout. Each row is a page with its own properties and text, and rows
+  with a date also show in Tasks and the Calendar.
+- **Inline databases.** Type `/` and pick **Database** to put a live table inside any page, like
+  Notion; it is a Markdoc `{% database id="…" /%}` block. **Database page** makes a full-page one.
+- **Calendar.** Every dated checklist task and database row on a month grid. Drag to reschedule
+  (the `@date` in the page text moves with it); "+" on a day adds a task to an Inbox page.
+- **Example workspace.** New vaults can start with "Example: Launch a product": a project
+  database (table and board), a content calendar database, kickoff notes with action items and a
+  weekly review template, all with dates around today. Add it later from Home or the Ctrl/⌘ K
+  palette.
 - **Files.** Paste, drop or attach files; images show inline. They are encrypted into the vault and
   served to the window from memory, never written to disk in plaintext. "Save a copy…" exports one.
 - **Search.** Ctrl/⌘ K searches titles and text and runs commands.
@@ -99,9 +115,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-36 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
+38 Rust tests cover the crypto, the change log, tree moves (no cycles), trash and purge, tasks,
 search and backlinks, agent token scopes, every MCP tool, and two devices syncing through a folder
-and through a live server. The UI was tested by hand through the Tauri MCP bridge: creating,
+and through a live server, task rescheduling, and the example workspace (every link and inline
+database in it points at a real page). The UI was tested by hand through the Tauri MCP bridge: creating,
 unlocking (passphrase and recovery key), editing, `/` and `[[`, ticking tasks, databases (table,
 board drag, row pages), attachments, trash, search, agent tokens and auto-lock.
 

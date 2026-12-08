@@ -322,7 +322,7 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
                   <SectionLabel>Sub-pages</SectionLabel>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-1.5">
                     {subPages.map((c) => (
-                      <PageHover key={c.id} id={c.id}>
+                      <PageHover key={c.id} id={c.id} side="top">
                         <button onClick={clickPage(c.id)} className="flex h-9 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-left text-[13px] hover:bg-hover">
                           <PageIcon icon={c.icon} kind={c.kind} className="size-4" />
                           <span className="truncate">{c.title || 'Untitled'}</span>
