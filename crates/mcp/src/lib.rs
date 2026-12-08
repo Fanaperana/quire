@@ -195,7 +195,9 @@ fn named_props(db: &Page, row: &Page) -> Value {
 
 /// Turn `{ "Status": "Done", ... }` into a props patch by column id, adding new option names
 /// to the schema. Returns the patch and the new schema when it changed.
-fn props_patch(db: &Page, input: &Value) -> Result<(BTreeMap<String, Value>, Option<Vec<PropDef>>), String> {
+type PropsPatch = (BTreeMap<String, Value>, Option<Vec<PropDef>>);
+
+fn props_patch(db: &Page, input: &Value) -> Result<PropsPatch, String> {
     let Some(obj) = input.as_object() else { return Ok((BTreeMap::new(), None)) };
     let mut schema = db.schema.clone();
     let mut changed = false;
