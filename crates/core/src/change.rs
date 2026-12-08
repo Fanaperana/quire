@@ -69,6 +69,12 @@ pub enum Change {
         line: usize,
         due: Option<String>,
     },
+    /// Set property values on many rows of one database at once (column edits: renamed or
+    /// removed options, converted types, duplicated columns). A `null` value clears it.
+    UpdateRows {
+        database: String,
+        rows: BTreeMap<String, BTreeMap<String, Value>>,
+    },
     /// Rename a tag on every page that has it (merging into `to` if that tag exists).
     RenameTag {
         from: String,
@@ -99,6 +105,7 @@ impl Change {
             Change::PurgePage { .. } => "page.purge",
             Change::SetTask { .. } => "task.set",
             Change::SetTaskDue { .. } => "task.due",
+            Change::UpdateRows { .. } => "rows.update",
             Change::RenameTag { .. } => "tag.rename",
             Change::RemoveTag { .. } => "tag.remove",
             Change::AddAsset { .. } => "asset.add",
@@ -240,6 +247,36 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             touch(v, &mut p);
             save(v, Object::Page(p))?;
             (Some(pid), Value::Null)
+        }
+        Change::UpdateRows { database, rows } => {
+            let db = live_page(v, &database)?;
+            if db.kind != PageKind::Database {
+                return Err(Error::Invalid("that page is not a database".into()));
+            }
+            // Check every row first, so a bad id changes nothing.
+            let mut pages = Vec::new();
+            for id in rows.keys() {
+                let p = live_page(v, id)?;
+                if p.parent.as_deref() != Some(database.as_str()) {
+                    return Err(Error::Invalid(format!("page {id} is not a row of that database")));
+                }
+                pages.push(p);
+            }
+            let mut n = 0;
+            for mut p in pages {
+                let Some(values) = rows.get(&p.id) else { continue };
+                for (k, val) in values {
+                    if val.is_null() {
+                        p.props.remove(k);
+                    } else {
+                        p.props.insert(k.clone(), val.clone());
+                    }
+                }
+                touch(v, &mut p);
+                save(v, Object::Page(p))?;
+                n += 1;
+            }
+            (Some(database), json!({ "rows": n }))
         }
         Change::RenameTag { from, to } => {
             let from = crate::tags::normalize(&from)?;
@@ -465,6 +502,22 @@ mod tests {
         assert!(st.assets.values().all(|x| x.purged && x.blob.is_empty()));
         drop(st);
         assert!(matches!(apply(&v, Change::RestorePage { id: a }), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn update_rows_is_all_or_nothing() {
+        let (_d, v) = test_vault();
+        let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+        let r1 = create(&v, Some(&db), "One");
+        let other = create(&v, None, "Not a row");
+        let rows = |ids: &[&str]| ids.iter().map(|id| (id.to_string(), BTreeMap::from([("status".to_string(), json!("Done"))]))).collect::<BTreeMap<_, _>>();
+        assert!(apply(&v, Change::UpdateRows { database: db.clone(), rows: rows(&[&r1, &other]) }).is_err());
+        assert!(v.state().unwrap().pages[&r1].props.get("status").is_none(), "nothing changed");
+        assert_eq!(apply(&v, Change::UpdateRows { database: db.clone(), rows: rows(&[&r1]) }).unwrap()["rows"], 1);
+        assert_eq!(v.state().unwrap().pages[&r1].props["status"], "Done");
+        let clear = BTreeMap::from([(r1.clone(), BTreeMap::from([("status".to_string(), Value::Null)]))]);
+        apply(&v, Change::UpdateRows { database: db, rows: clear }).unwrap();
+        assert!(v.state().unwrap().pages[&r1].props.get("status").is_none());
     }
 
     #[test]

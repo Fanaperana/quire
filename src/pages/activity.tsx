@@ -24,6 +24,7 @@ export const OPS: Record<string, string> = {
   'passphrase.change': 'Changed the passphrase',
   'token.create': 'Created the agent token',
   'token.revoke': 'Revoked the agent token',
+  'rows.update': 'Updated rows of',
   'tag.rename': 'Renamed the tag',
   'tag.remove': 'Removed the tag',
   'sync.run': 'Synced',

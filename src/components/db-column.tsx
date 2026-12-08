@@ -59,14 +59,17 @@ export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSch
   const [name, setName] = useState(col.name);
   const Icon = KIND_ICON[col.kind];
 
-  /** Update many rows' values of this column (one change per row), then refresh once. */
+  /** Rewrite this column's values on many rows in one change (one save, one activity line). */
   const rewrite = async (colId: string, f: (v: PropValue | undefined, r: Page) => PropValue | undefined) => {
+    const changes: Record<string, Record<string, PropValue>> = {};
+    for (const r of rows) {
+      const next = f(r.props[col.id], r);
+      if (next === undefined || JSON.stringify(next) === JSON.stringify(r.props[colId] ?? null)) continue;
+      changes[r.id] = { [colId]: next };
+    }
+    if (!Object.keys(changes).length) return;
     try {
-      for (const r of rows) {
-        const next = f(r.props[col.id], r);
-        if (next === undefined || JSON.stringify(next) === JSON.stringify(r.props[colId] ?? null)) continue;
-        await api.apply({ op: 'update_page', id: r.id, patch: { props: { [colId]: next } } });
-      }
+      await api.apply({ op: 'update_rows', database: db.id, rows: changes });
     } catch (e) {
       toast(message(e), 'error');
     }
