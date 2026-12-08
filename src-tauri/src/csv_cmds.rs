@@ -63,7 +63,7 @@ pub async fn csv_import_new(st: State<'_, AppState>, path: String, parent: Optio
         }
         let created = change::apply(&v, Change::CreatePage { parent, kind: PageKind::Database, title: if title.trim().is_empty() { "Imported".into() } else { title }, icon: None, body: String::new(), props: BTreeMap::new(), schema })?;
         let id = created["id"].as_str().unwrap_or_default().to_string();
-        change::apply(&v, Change::UpdatePage { id: id.clone(), patch: PagePatch { view: Some(json!({ "layout": "table", "page_size": 50 })), ..Default::default() } })?;
+        change::apply(&v, Change::UpdatePage { id: id.clone(), patch: PagePatch { view: Some(json!({ "layout": "table", "page_size": 20 })), ..Default::default() } })?;
         let rows = t
             .rows
             .iter()

@@ -43,9 +43,9 @@ Notion's structure without giving the text to a cloud.
   column's options (rename updates every row, recolour, remove, add), insert left or right,
   duplicate with values, move, hide, delete, and drag the header edge to resize. Each row is a page with its own properties and text. In a
   database with a Status column, rows with a date also show in Tasks and the Calendar (a plain
-  table of dated records, such as imported orders, does not fill your task list). Tables show 50
-  rows per page by default (25, 50, 100, 250 or All), with first, previous, next and last page
-  buttons; the search box and filters work on every row, not only the current page.
+  table of dated records, such as imported orders, does not fill your task list). Tables show 20
+  rows per page by default: pick 5, 10, 20 or All, or Custom to type any count up to 10,000.
+  First, previous, next and last page buttons move between pages; the search box and filters work on every row, not only the current page.
 - **CSV import.** `/` → **Import CSV…** in a page makes a new inline database from a file; the
   **Import** button in a database's toolbar adds a file's rows to it. A preview shows the first
   rows. The separator (comma, semicolon, tab, pipe), a UTF-8 BOM and quoted cells are detected,

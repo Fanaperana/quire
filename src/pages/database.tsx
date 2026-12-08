@@ -34,7 +34,7 @@ export function DatabaseView({ db, rows, inline }: { db: Page; rows: Page[]; inl
   const [filter, setFilter] = useState('');
   const [csvPath, setCsvPath] = useState<string | null>(null);
   const [pageIdx, setPageIdx] = useState(0);
-  const pageSize = view.page_size ?? 50;
+  const pageSize = view.page_size ?? DEFAULT_SIZE;
 
   const setView = (patch: Partial<DbView>) => void change({ op: 'update_page', id: db.id, patch: { view: { ...view, ...patch } } });
   const setSchema = (schema: PropDef[]) => void change({ op: 'update_page', id: db.id, patch: { schema } });
@@ -305,10 +305,27 @@ function TotalCell({ col, what, values, onPick }: { col: PropDef; what: Calc; va
 
 /* Pagination -------------------------------------------------------------- */
 
-const SIZES = [25, 50, 100, 250, 0];
+/** Preset rows per page; 0 is All. Any other count can be typed in (Custom). */
+const SIZES = [5, 10, 20, 0];
+const DEFAULT_SIZE = 20;
+const MIN_SIZE = 5;
+const MAX_SIZE = 10_000;
 
 function Pager({ total, all, page, pages, size, onPage, onSize }: { total: number; all: number; page: number; pages: number; size: number; onPage(p: number): void; onSize(n: number): void }) {
-  if (all <= 25 && size !== 0 && total <= size) return null;
+  const preset = SIZES.includes(size);
+  const [custom, setCustom] = useState(!preset);
+  const [draft, setDraft] = useState(String(size || ''));
+  useEffect(() => {
+    setDraft(String(size || ''));
+    if (!SIZES.includes(size)) setCustom(true);
+  }, [size]);
+  // A table that fits in the smallest page needs no pager.
+  if (all <= MIN_SIZE) return null;
+  const commit = () => {
+    const n = Math.round(Number(draft));
+    if (Number.isFinite(n) && n >= 1) onSize(Math.min(n, MAX_SIZE));
+    else setDraft(String(size || ''));
+  };
   const from = total ? page * (size || total) + 1 : 0;
   const to = size ? Math.min(total, (page + 1) * size) : total;
   return (
@@ -319,13 +336,39 @@ function Pager({ total, all, page, pages, size, onPage, onSize }: { total: numbe
       </span>
       <div className="ml-auto flex items-center gap-1">
         <span className="text-faint">Rows per page</span>
-        <Select aria-label="Rows per page" className="h-7 w-20" value={String(size)} onChange={(e) => onSize(Number(e.target.value))}>
+        <Select
+          aria-label="Rows per page"
+          className="h-7 w-24"
+          value={custom ? 'custom' : String(size)}
+          onChange={(e) => {
+            if (e.target.value === 'custom') return setCustom(true);
+            setCustom(false);
+            onSize(Number(e.target.value));
+          }}
+        >
           {SIZES.map((n) => (
             <option key={n} value={String(n)}>
               {n || 'All'}
             </option>
           ))}
+          <option value="custom">Custom</option>
         </Select>
+        {custom && (
+          <Input
+            aria-label="Custom rows per page"
+            type="number"
+            min={1}
+            max={MAX_SIZE}
+            className="h-7 w-16 px-2 tabular-nums"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') commit();
+            }}
+          />
+        )}
         <Button variant="ghost" size="icon" aria-label="First page" disabled={page === 0} onClick={() => onPage(0)}>
           <ChevronsLeft />
         </Button>
