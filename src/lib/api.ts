@@ -47,6 +47,7 @@ export interface Page {
   view: DbView | null;
   order: number;
   favorite: boolean;
+  tags: string[];
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -66,6 +67,12 @@ export interface PageSummary {
   created_at: string;
   deleted_at: string | null;
   children: number;
+  tags: string[];
+}
+
+export interface TagCount {
+  name: string;
+  pages: number;
 }
 
 export interface PageView {
@@ -184,6 +191,7 @@ export interface PagePatch {
   schema?: PropDef[];
   view?: DbView;
   favorite?: boolean;
+  tags?: string[];
 }
 
 export type Change =
@@ -195,7 +203,9 @@ export type Change =
   | { op: 'restore_page'; id: string }
   | { op: 'purge_page'; id: string }
   | { op: 'set_task'; page: string; line: number; done: boolean }
-  | { op: 'set_task_due'; page: string; line: number; due: string | null };
+  | { op: 'set_task_due'; page: string; line: number; due: string | null }
+  | { op: 'rename_tag'; from: string; to: string }
+  | { op: 'remove_tag'; name: string };
 
 export const api = {
   lockState: () => invoke<{ unlocked: boolean; info: VaultInfo | null }>('lock_state'),
@@ -216,6 +226,8 @@ export const api = {
   search: (q: string, limit = 30) => invoke<Hit[]>('search', { q, limit }),
   recent: (limit = 12) => invoke<PageSummary[]>('recent', { limit }),
   trash: () => invoke<PageSummary[]>('trash'),
+  tags: () => invoke<TagCount[]>('tags_list'),
+  pagesWithTags: (tags: string[]) => invoke<PageSummary[]>('pages_with_tags', { tags }),
   pagesBrief: (ids: string[]) => invoke<PageSummary[]>('pages_brief', { ids }),
   tasks: () => invoke<Task[]>('tasks'),
   apply: (change: Change) => invoke<{ id?: string; purged?: number } | null>('apply', { change }),

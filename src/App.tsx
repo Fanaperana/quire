@@ -1,11 +1,12 @@
 import { Command } from 'cmdk';
-import { CalendarDays, History, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
+import { CalendarDays, Hash, History, Tag, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
 import { PeekDrawer } from '@/components/peek-drawer';
-import { CommandPalette, NavItem, Sidebar, WorkspaceHeader, paletteGroupClass, paletteItemClass, type PaletteCommand } from '@/components/shell';
-import { Tip } from '@/components/ui';
+import { CommandPalette, NavItem, NavSection, Sidebar, WorkspaceHeader, paletteGroupClass, paletteItemClass, type PaletteCommand } from '@/components/shell';
+import { Tip, tagTone, toneText } from '@/components/ui';
+import { useAllTags } from '@/components/tag-editor';
 import { api, type Hit, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
@@ -17,6 +18,7 @@ import { LockScreen } from '@/pages/lock';
 import { PageScreen } from '@/pages/page';
 import { SettingsScreen } from '@/pages/settings';
 import { TasksScreen, useTasks } from '@/pages/tasks';
+import { TagsScreen } from '@/pages/tags';
 import { TrashScreen } from '@/pages/trash';
 
 export function App() {
@@ -49,6 +51,7 @@ function Main() {
       {route.name === 'trash' && <TrashScreen />}
       {route.name === 'settings' && <SettingsScreen />}
       {route.name === 'activity' && <ActivityScreen />}
+      {route.name === 'tags' && <TagsScreen selected={route.tags} />}
     </ErrorBoundary>
   );
 }
@@ -57,6 +60,7 @@ function Shell() {
   const { info, tree, route, go, back, newPage, lock, refresh } = useApp();
   const [palette, setPalette] = useState(false);
   const tasks = useTasks();
+  const tags = useAllTags();
   const open = (tasks ?? []).filter((t) => !t.done).length;
   const favorites = tree.filter((p) => p.favorite);
 
@@ -97,6 +101,7 @@ function Shell() {
     },
     { id: 'trash', keywords: 'trash deleted restore', label: 'Go to Trash', icon: Trash2, run: () => go({ name: 'trash' }) },
     { id: 'settings', keywords: 'settings passphrase theme preferences', label: 'Settings', icon: Settings, run: () => go({ name: 'settings' }) },
+    { id: 'tags', keywords: 'tags labels filter group #', label: 'Go to Tags', icon: Tag, run: () => go({ name: 'tags', tags: [] }) },
     { id: 'activity', keywords: 'activity log history audit changes', label: 'Go to Activity', icon: History, run: () => go({ name: 'activity' }) },
     { id: 'lock', keywords: 'lock close vault', label: 'Lock the vault', icon: Lock, run: lock },
   ];
@@ -154,6 +159,21 @@ function Shell() {
                 <PageTree />
               </div>
             </div>
+            {tags.length > 0 && (
+              <NavSection title="Tags">
+                {tags.slice(0, 8).map((t) => (
+                  <NavItem
+                    key={t.name}
+                    icon={<Hash className={toneText[tagTone(t.name)]} />}
+                    label={t.name}
+                    count={t.pages}
+                    active={route.name === 'tags' && route.tags.length === 1 && route.tags[0] === t.name}
+                    onClick={() => go({ name: 'tags', tags: [t.name] })}
+                  />
+                ))}
+                <NavItem icon={<Tag />} label={tags.length > 8 ? `All ${tags.length} tags` : 'All tags'} active={route.name === 'tags' && route.tags.length !== 1} onClick={() => go({ name: 'tags', tags: [] })} />
+              </NavSection>
+            )}
           </>
         }
         footer={

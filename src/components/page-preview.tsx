@@ -4,6 +4,7 @@ import { ArrowUpRight, Database, PanelRight } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { HoverPreview } from '@/components/shell';
 import { PropValueView } from '@/components/props';
+import { TagPill } from '@/components/ui';
 import { plainText } from '@/components/editor/links';
 import { api, type PageView } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
@@ -47,6 +48,13 @@ export function PagePreview({ id }: { id: string }) {
           </div>
         </div>
       </div>
+      {page.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {page.tags.slice(0, 6).map((t) => (
+            <TagPill key={t} tag={t} />
+          ))}
+        </div>
+      )}
       {props.length > 0 && (
         <div className="space-y-1">
           {props.map((c) => (

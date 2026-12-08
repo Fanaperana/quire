@@ -8,6 +8,7 @@ import { AssetViewer, formatBytes } from '@/components/asset-viewer';
 import { Editor, type EditorHandle, type SlashAction } from '@/components/editor/cm-editor';
 import type { LinkKind } from '@/components/editor/links';
 import { IconPicker } from '@/components/icon-picker';
+import { TagEditor } from '@/components/tag-editor';
 import { InlineDatabases } from '@/components/inline-database';
 import { FloatingPreview, PageHover } from '@/components/page-preview';
 import { PropEditor, PropRow } from '@/components/props';
@@ -287,6 +288,7 @@ function PageBody({ view, mode }: { view: PageView; mode: PageMode }) {
             onBlur={() => void flush()}
             className="mb-3 block w-full resize-none overflow-hidden bg-transparent font-heading text-[26px] font-bold leading-tight outline-none placeholder:text-faint [field-sizing:content]"
           />
+          <TagEditor className="-mt-1 mb-3" tags={page.tags} onChange={(tags) => void change({ op: 'update_page', id: page.id, patch: { tags } })} />
           {view.database && (
             <div className="mb-4 border-b border-border pb-3">
               {view.database.schema.map((def) => (
