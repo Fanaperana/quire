@@ -1,9 +1,9 @@
 // A Markdown table drawn as an editable grid (like Notion's simple table): type in cells, add or
 // remove rows and columns, or turn it into a database for typed columns. Edits are written back
-// to the page's Markdown when focus leaves the table, so typing never jumps.
+// to the page's Markdown as you type (debounced); the editor keeps the same grid, so focus stays.
 import { Database, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { parseTable, writeTable, type Grid } from '@/components/editor/md-table';
 import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -18,20 +18,36 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
   const { refresh } = useApp();
   const toast = useToast();
   const [g, setG] = useState<Grid>(() => parseTable(text));
-  const dirty = useRef(false);
+  const timer = useRef<number | null>(null);
+  const pending = useRef<Grid | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const n = g.header.length;
 
-  const commit = (next: Grid = g) => {
-    dirty.current = false;
-    replace(writeTable(next));
+  const flush = () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    const next = pending.current;
+    pending.current = null;
+    if (next) replace(writeTable(next));
   };
-  /** Structural edits write at once; cell typing waits for focus to leave the table. */
+  /** Cell typing is written ~300 ms after the last key (the page then saves on its own tick);
+   * adding or removing rows and columns is written at once. */
   const change = (next: Grid, now = false) => {
     setG(next);
-    if (now) commit(next);
-    else dirty.current = true;
+    pending.current = next;
+    if (now) return flush();
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 300);
   };
+  // Write anything still waiting when the grid goes away (page switch, lock).
+  useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A change from outside the grid (undo, an agent, a sync) replaces what it shows, unless the
+  // user has edits waiting to be written.
+  useEffect(() => {
+    if (!pending.current && text !== writeTable(g)) setG(parseTable(text));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+
   const setCell = (r: number, c: number, v: string) => change(r < 0 ? { ...g, header: g.header.map((x, i) => (i === c ? v : x)) } : { ...g, rows: g.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) });
   const addRow = (at = g.rows.length) => change({ ...g, rows: [...g.rows.slice(0, at), Array(n).fill(''), ...g.rows.slice(at)] }, true);
   const delRow = (r: number) => change({ ...g, rows: g.rows.filter((_, i) => i !== r) }, true);
@@ -78,7 +94,7 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
       ref={box}
       className="group/table my-1"
       onBlur={(e) => {
-        if (dirty.current && !box.current?.contains(e.relatedTarget as Node | null)) commit();
+        if (!box.current?.contains(e.relatedTarget as Node | null)) flush();
       }}
     >
       <div className="mb-1 flex h-7 items-center justify-end gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/table:opacity-100">

@@ -46,7 +46,7 @@ export function InlineDatabases({ root, pageId }: { root: RefObject<HTMLElement 
             {s.kind === 'table' && s.replace ? <TableEditor text={s.text ?? ''} replace={s.replace} pageId={pageId} /> : <InlineDatabase id={s.id} />}
           </div>,
           s.el,
-          `${s.id}-${slots.indexOf(s)}`,
+          s.kind === 'table' ? s.id : `${s.id}-${slots.indexOf(s)}`,
         ),
       )}
     </>

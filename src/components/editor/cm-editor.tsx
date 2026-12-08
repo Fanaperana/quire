@@ -235,18 +235,20 @@ class DatabaseWidget extends WidgetType {
   }
 }
 
+let tableKeys = 0;
+const observers = new WeakMap<HTMLElement, ResizeObserver>();
+
 class TableWidget extends WidgetType {
-  private observer: ResizeObserver | null = null;
   constructor(readonly text: string) {
     super();
   }
   eq(o: TableWidget) {
     return o.text === this.text;
   }
-  toDOM(view: EditorView) {
-    const el = document.createElement('div');
-    el.className = 'pg-mdtable pg-block';
-    el.contentEditable = 'false';
+  /** Register (or refresh) the grid's slot. The key stays with the element, so React keeps the
+   * same grid (and the focused cell) when the table's text changes while typing. */
+  private register(el: HTMLElement, view: EditorView) {
+    el.dataset.slotKey ??= `table-${++tableKeys}`;
     // The table's source range now (positions shift as the page changes).
     const range = () => {
       const pos = view.posAtDOM(el);
@@ -254,22 +256,35 @@ class TableWidget extends WidgetType {
     };
     addSlot({
       el,
-      id: `table-${this.text.length}-${this.text.slice(0, 40)}`,
+      id: el.dataset.slotKey,
       kind: 'table',
       text: this.text,
       replace: (text) => {
         const r = range();
         if (!r) return;
         const end = text === null && view.state.doc.sliceString(r.to, r.to + 1) === '\n' ? r.to + 1 : r.to;
+        if (text !== null && view.state.doc.sliceString(r.from, end) === text) return;
         view.dispatch({ changes: { from: r.from, to: end, insert: text ?? '' } });
       },
     });
-    this.observer = new ResizeObserver(() => view.requestMeasure());
-    this.observer.observe(el);
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('div');
+    el.className = 'pg-mdtable pg-block';
+    el.contentEditable = 'false';
+    this.register(el, view);
+    const ro = new ResizeObserver(() => view.requestMeasure());
+    ro.observe(el);
+    observers.set(el, ro);
     return el;
   }
+  /** The text changed (typing in the grid, undo, a sync): keep the element, pass the new text. */
+  updateDOM(el: HTMLElement, view: EditorView) {
+    this.register(el, view);
+    return true;
+  }
   destroy(el: HTMLElement) {
-    this.observer?.disconnect();
+    observers.get(el)?.disconnect();
     removeSlot(el);
   }
   get estimatedHeight() {
