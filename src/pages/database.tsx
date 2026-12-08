@@ -168,16 +168,19 @@ function Table({ db, rows, view, setView, setSchema, setOptions, setProp, addRow
   };
   const box = 'size-3.5 cursor-pointer accent-[var(--signal)]';
   return (
-    <div>
+    <div className="relative">
       {chosen.length > 0 && (
-        <div className="mb-1.5 flex h-8 items-center gap-2 rounded-md bg-signal-soft px-3 text-[13px]" role="toolbar" aria-label="Selected rows">
-          <span className="font-medium tabular-nums">{chosen.length === 1 ? '1 row selected' : `${chosen.length} rows selected`}</span>
-          <Button variant="danger" size="sm" className="ml-2" onClick={() => void deleteChosen()}>
-            <Trash2 /> Delete
-          </Button>
-          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setSelected(new Set())}>
-            Clear selection
-          </Button>
+        // Laid over the column headers (after the select-all box), so the table does not move.
+        <div className="absolute left-[33px] right-px top-px z-10 h-[31px] overflow-hidden rounded-tr-lg bg-card" role="toolbar" aria-label="Selected rows">
+          <div className="flex h-full items-center gap-2 bg-signal-soft px-2 text-[13px]">
+            <span className="font-medium tabular-nums">{chosen.length === 1 ? '1 row selected' : `${chosen.length} rows selected`}</span>
+            <Button variant="danger" size="sm" className="h-6" onClick={() => void deleteChosen()}>
+              <Trash2 /> Delete
+            </Button>
+            <Button variant="ghost" size="sm" className="ml-auto h-6" onClick={() => setSelected(new Set())}>
+              Clear selection
+            </Button>
+          </div>
         </div>
       )}
     <div className="overflow-x-auto overflow-y-hidden rounded-lg border border-border">

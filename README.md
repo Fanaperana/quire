@@ -32,7 +32,8 @@ Notion's structure without giving the text to a cloud.
   person, URL). Four layouts: a table with inline editing, sorting, column totals (sum, average,
   min, max, filled, percent checked, earliest, latest) and column rename, retype, move, hide and
   delete; a board grouped by status or select with drag between lanes; a list; and a month
-  calendar where rows can be dragged to another day. Filter rules (is, contains, before, after,
+  calendar where rows can be dragged to another day. Delete or duplicate a row from its `⋯`
+  button or by right-clicking it; tick several rows to delete them at once (they go to the Trash). Filter rules (is, contains, before, after,
   empty, …) apply to every layout. Each row is a page with its own properties and text, and rows
   with a date also show in Tasks and the Calendar.
 - **Inline databases.** Type `/` and pick **Database** to put a live table inside any page, like
