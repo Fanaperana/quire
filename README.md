@@ -48,7 +48,7 @@ A vault is a folder:
 | `blobs/ab/<hash>` | Attachment bytes, encrypted and content-addressed. |
 | `local/` | This device only: device id, encrypted activity log, sealed agent token hashes. |
 
-The crypto is the same scheme as [Dossier](https://github.com/Fanaperana/dossier) (Argon2id at
+The crypto is the same scheme as Dossier, the author's document vault (Argon2id at
 64 MiB, 3 passes; BLAKE3-derived sub-keys; the object name is the AAD, so files cannot be swapped).
 Measured on the test vault used for the screenshots: no title, page text, file name or token name
 appears in any file of the folder (checked with `grep -r`).
