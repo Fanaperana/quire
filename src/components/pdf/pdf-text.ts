@@ -27,7 +27,8 @@ export async function documentText(doc: PDFDocumentProxy): Promise<string> {
 }
 
 /** Read and store the text of one attachment. A locked PDF is left for the viewer, which can
- * read it once the password is typed; a damaged one is stored as "no text" so it is not retried. */
+ * read it once the password is typed; a damaged one is stored as "no text" so it is not retried.
+ * Any other failure (the worker stopped, say) is left for the next pass. */
 async function indexOne({ id, blob }: { id: string; blob: string }): Promise<void> {
   const task = openPdf(await api.assetBytes(id));
   task.onPassword = () => void task.destroy();
@@ -35,9 +36,8 @@ async function indexOne({ id, blob }: { id: string; blob: string }): Promise<voi
     const doc = await task.promise;
     await api.setAssetText(id, blob, await documentText(doc));
   } catch (e) {
-    if ((e as { name?: string })?.name === 'PasswordException') return;
-    if (String(e).includes('destroyed')) return;
-    await api.setAssetText(id, blob, '').catch(() => {});
+    const name = (e as { name?: string })?.name;
+    if (name === 'InvalidPDFException' || name === 'FormatError') await api.setAssetText(id, blob, '').catch(() => {});
   } finally {
     void task.destroy();
   }

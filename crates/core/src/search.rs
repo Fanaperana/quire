@@ -365,7 +365,15 @@ fn files_by_page(st: &State) -> HashMap<&str, Vec<File<'_>>> {
 /// lines can be long, so the start of the line may not show it.
 fn file_snippet(text: &str, word: &str) -> String {
     let line = text.lines().find(|l| !word.is_empty() && l.to_lowercase().contains(word)).or_else(|| text.lines().find(|l| !l.trim().is_empty())).unwrap_or("");
-    let lower: Vec<char> = line.to_lowercase().chars().collect();
+    // One lowercase char per char of the line (a char whose lowercase is longer stays as it is),
+    // so a position in `lower` is the same position in `line`.
+    let lower: Vec<char> = line
+        .chars()
+        .map(|c| {
+            let mut l = c.to_lowercase();
+            if l.len() == 1 { l.next().unwrap_or(c) } else { c }
+        })
+        .collect();
     let w: Vec<char> = word.chars().collect();
     let at = (!w.is_empty()).then(|| lower.windows(w.len()).position(|x| x == w.as_slice())).flatten().unwrap_or(0);
     let start = at.saturating_sub(50);
@@ -380,7 +388,7 @@ pub fn pages(st: &State, q: &Query, limit: usize) -> Vec<Hit> {
     let k = Kids::of(st);
     let only_files = q.terms.iter().any(|(neg, t)| !neg && *t == Term::Is(Kind::File));
     // File text is only read when something can match it.
-    let wants_text = only_files || !words.is_empty() || q.terms.iter().any(|(_, t)| matches!(t, Term::Phrase(_)));
+    let wants_text = only_files || q.terms.iter().any(|(_, t)| matches!(t, Term::Word(_) | Term::Phrase(_)));
     let all_files = if wants_text { files_by_page(st) } else { HashMap::new() };
     let mut hits: Vec<Hit> = Vec::new();
     for p in st.pages.values().filter(|p| visible(st, p)) {
@@ -390,7 +398,7 @@ pub fn pages(st: &State, q: &Query, limit: usize) -> Vec<Hit> {
         if !q.terms.iter().all(|(neg, t)| {
             let pass = match t {
                 // A negated word leaves out pages that contain it anywhere.
-                Term::Word(w) if *neg => title.contains(w.as_str()) || body.contains(w.as_str()) || p.tags.iter().any(|x| x.contains(w.as_str())),
+                Term::Word(w) if *neg => title.contains(w.as_str()) || body.contains(w.as_str()) || p.tags.iter().any(|x| x.contains(w.as_str())) || files.iter().any(|f| f.text.contains(w.as_str())),
                 _ => page_term(st, p, &title, &body, files, t),
             };
             pass != *neg
@@ -700,6 +708,10 @@ mod tests {
         assert_eq!(r.pages[0].file.as_ref().map(|f| f.id.as_str()), Some(w9.as_str()), "a phrase hit names the file");
         assert!(r.pages[0].snippet.contains("Identification Number"), "{}", r.pages[0].snippet);
         assert!(run(&st, "is:file called", 10).pages.is_empty(), "is:file ignores page text");
+        // A negated word leaves out pages whose files hold it, like a negated phrase does.
+        assert!(run(&st, "forms -identification", 10).pages.is_empty());
+        // A char whose lowercase is longer (İ) does not shift the snippet off the match.
+        assert_eq!(file_snippet("İİİİ taxpayer number", "taxpayer"), "İİİİ taxpayer number");
     }
 
     #[test]
