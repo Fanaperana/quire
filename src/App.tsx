@@ -10,6 +10,7 @@ import { useAllTags } from '@/components/tag-editor';
 import { api, indexPdfText, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
+import { useToast } from '@/lib/toast';
 import { checkOnStart, useUpdates } from '@/lib/updates';
 import { modKey, plural } from '@/lib/utils';
 import { CalendarScreen } from '@/pages/calendar';
@@ -89,6 +90,13 @@ function Shell() {
   const open = useOpenTaskCount();
   const tags = useAllTags();
   const favorites = tree.filter((p) => p.favorite);
+  // Records that did not open (damaged, or written by a newer Quire) must not go unnoticed.
+  const toast = useToast();
+  const warned = info?.warnings.length ?? 0;
+  useEffect(() => {
+    if (warned > 0) toast(`${plural(warned, 'record')} in this vault could not be opened. Your other pages are fine. See Settings → Vault, and update Quire if it says a newer version made them.`, 'error');
+  }, [warned, toast]);
+
   // PDFs added before text search existed, or by an agent, get their text after an unlock.
   useEffect(() => {
     const t = window.setTimeout(indexPdfText, 3000);

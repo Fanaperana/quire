@@ -13,14 +13,19 @@ const ToastContext = createContext<(text: string, kind?: ToastKind) => void>(() 
 
 export const useToast = () => useContext(ToastContext);
 
+const LOCKED = /^the vault is locked$/i;
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const next = useRef(1);
   const dismiss = useCallback((id: number) => setItems((all) => all.filter((t) => t.id !== id)), []);
   const push = useCallback(
     (text: string, kind: ToastKind = 'success') => {
+      // A request that ends after the vault locked: the lock screen already says so.
+      if (kind === 'error' && LOCKED.test(text)) return;
       const id = next.current++;
-      setItems((all) => [...all.slice(-3), { id, text, kind }]);
+      // The same error twice (a retry, a burst of failed requests) shows once.
+      setItems((all) => (kind === 'error' && all.some((t) => t.kind === 'error' && t.text === text) ? all : [...all.slice(-3), { id, text, kind }]));
       // Errors stay until read, because they explain why something did not happen.
       if (kind === 'success') setTimeout(() => dismiss(id), 3500);
     },
