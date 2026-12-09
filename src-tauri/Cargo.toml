@@ -27,6 +27,8 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
 # Debug-only window driver for end-to-end UI tests; `pnpm dev:app` turns it on. Not in release builds.
 tauri-plugin-mcp-bridge = { version = "0.13", optional = true }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [features]
 mcp-bridge = ["dep:tauri-plugin-mcp-bridge"]

@@ -138,7 +138,20 @@ Long lists (Tasks, database rows on "All", backlinks) render only the rows in vi
 build the Tasks screen with 18,000 tasks opens in 264 ms. Commands that scan the vault run off the window's
 main thread. Writes go through one lock, so an agent and the editor never overwrite each other.
 
-## Requirements
+## Download
+
+Installers for Windows and Linux are on the [Releases](https://github.com/Fanaperana/quire/releases)
+page:
+
+- **Windows**: run `Quire_*_x64-setup.exe` (or the `.msi`). The installer is not code-signed, so
+  SmartScreen warns: choose *More info → Run anyway*.
+- **Linux**: `sudo apt install ./Quire_*_amd64.deb`, or make the `.AppImage` executable and run it.
+
+An installed Quire checks the Releases page once a day. It downloads a new version only when you
+click **Download** in Settings → About, checks it against Quire's signing key, locks the vault and
+installs it on **Restart to update**.
+
+## Requirements (to build from source)
 
 - Rust 1.85 or newer (edition 2024), with the platform's C toolchain
 - Node 20+ and pnpm 10
@@ -159,6 +172,14 @@ pnpm tauri dev
 
 The first build compiles the Rust workspace and takes a few minutes. Build an installer with
 `pnpm build:app` (output in `target/release/bundle/`).
+
+### Releases
+
+Push a version tag (`git tag v0.9.1 && git push origin v0.9.1`, after setting the same version in
+`Cargo.toml`, `package.json` and `src-tauri/tauri.conf.json`). The Release workflow builds the
+Windows and Linux installers, signs the update files with the `TAURI_SIGNING_PRIVATE_KEY` secret,
+and publishes them with `latest.json`. Keep the private key and its password backed up outside
+the repository: without them, installed copies can never update again.
 
 For UI tests driven by an agent, `pnpm dev:app` adds the debug-only Tauri MCP bridge
 (`tauri-plugin-mcp-bridge`, 127.0.0.1 only, never in release builds).

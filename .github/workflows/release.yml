@@ -1,0 +1,82 @@
+name: Release
+
+# Push a version tag (git tag v0.9.0 && git push origin v0.9.0) to build the installers for
+# Windows and Linux in parallel and publish them on a GitHub Release for that tag, with the
+# signed update files and latest.json that installed apps check. Run it by hand (Actions >
+# Release > Run workflow) to build the installers as workflow artifacts without publishing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64 (setup .exe and .msi)
+          - os: ubuntu-22.04
+            label: Linux x64 (AppImage and .deb)
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev patchelf
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+
+      # The installers are signed for the updater with TAURI_SIGNING_PRIVATE_KEY (its public half
+      # is plugins.updater.pubkey in tauri.conf.json). Without the secret, nothing is published
+      # that installed apps would refuse, so the build stops.
+      - name: Updater key present
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error title=No updater key::Set the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD secrets."
+            exit 1
+          fi
+
+      # On a tag, tauri-action creates the release (once) and uploads this system's installers,
+      # their .sig files and latest.json to it.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tauriScript: pnpm tauri
+          args: --config src-tauri/tauri.updater.conf.json
+          includeUpdaterJson: true
+          # Windows updates use the setup .exe (the one most people install).
+          updaterJsonPreferNsis: true
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+          releaseName: Quire ${{ github.ref_name }}
+          releaseDraft: false
+          prerelease: false
+          releaseBody: |
+            Encrypted, local-first notes, docs, databases and tasks.
+
+            **Install**
+            - **Windows**: run `Quire_*_x64-setup.exe` (or the `.msi`). The installer is not code-signed, so SmartScreen warns: choose *More info → Run anyway*.
+            - **Linux**: install the `.deb` (`sudo apt install ./Quire_*_amd64.deb`), or make the `.AppImage` executable and run it.
+
+            Installed copies find later versions by themselves (Settings → About). Each update is checked against Quire's signing key before it installs.

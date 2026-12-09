@@ -1,4 +1,4 @@
-import { ArchiveRestore, CalendarDays, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
+import { ArchiveRestore, CalendarDays, Download, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
@@ -10,6 +10,7 @@ import { useAllTags } from '@/components/tag-editor';
 import { api, indexPdfText, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
+import { checkOnStart, useUpdates } from '@/lib/updates';
 import { modKey, plural } from '@/lib/utils';
 import { CalendarScreen } from '@/pages/calendar';
 import { HomeScreen } from '@/pages/home';
@@ -21,6 +22,20 @@ import { TagsScreen } from '@/pages/tags';
 import { FilesScreen } from '@/pages/files';
 import { TrashScreen } from '@/pages/trash';
 
+/** A small button in the sidebar when an update is available or ready. */
+function UpdateNotice() {
+  const u = useUpdates();
+  const { go } = useApp();
+  if (u.phase !== 'available' && u.phase !== 'ready') return null;
+  return (
+    <Tip label={u.phase === 'ready' ? `Quire ${u.version} is ready: restart to update` : `Quire ${u.version} is available`}>
+      <button aria-label="Update available" onClick={() => go({ name: 'settings', tab: 'about' })} className="flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-signal hover:bg-hover">
+        <Download className="size-3.5" /> Update
+      </button>
+    </Tip>
+  );
+}
+
 export function App() {
   const [info, setInfo] = useState<VaultInfo | null | undefined>(undefined);
   useEffect(() => {
@@ -30,6 +45,7 @@ export function App() {
     );
   }, []);
   const onLocked = useCallback(() => setInfo(null), []);
+  useEffect(() => void checkOnStart(), []);
   // The splash in index.html covers the start; fade it out once the first real screen is drawn.
   const ready = info !== undefined;
   useEffect(() => {
@@ -199,6 +215,7 @@ function Shell() {
             <button onClick={() => void newPage(null)} className="flex h-7 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground">
               <Plus className="size-4" /> New page
             </button>
+            <UpdateNotice />
             <Tip label="Trash">
               <button aria-label="Trash" onClick={() => go({ name: 'trash' })} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground">
                 <Trash2 className="size-3.5" />

@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Quire commands and events, the open/save dialogs, opening web links in the browser, and the UI scale (web view zoom). No shell, no general file system access, no HTTP plugin.",
-  "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "opener:default", "core:webview:allow-set-webview-zoom"]
+  "description": "Quire commands and events, the open/save dialogs, opening web links in the browser, the UI scale (web view zoom), and the updater (check, download and install a signed update from this repository's GitHub Releases) with restart. No shell, no general file system access, no HTTP plugin.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "opener:default",
+    "core:webview:allow-set-webview-zoom",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }

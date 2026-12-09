@@ -1,6 +1,7 @@
 // Settings, in tabs: the vault, security (passphrase, auto-lock), appearance, agents (MCP) and the activity log.
-import { Activity, ArchiveRestore, Bot, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Activity, ArchiveRestore, Bot, Info, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { AboutSection } from '@/components/about-settings';
 import { AgentsSection } from '@/components/agents';
 import { AppearanceSettings } from '@/components/appearance-settings';
 import { BackupSection, ExportSection } from '@/components/backup-settings';
@@ -18,7 +19,7 @@ function Section({ children }: { children: ReactNode }) {
 }
 
 
-export type SettingsTab = 'vault' | 'backup' | 'security' | 'appearance' | 'agents' | 'activity';
+export type SettingsTab = 'vault' | 'backup' | 'security' | 'appearance' | 'agents' | 'activity' | 'about';
 
 const TABS: { id: SettingsTab; label: string; icon: LucideIcon; hint: string }[] = [
   { id: 'vault', label: 'Vault', icon: HardDrive, hint: 'Name, folder, contents' },
@@ -27,6 +28,7 @@ const TABS: { id: SettingsTab; label: string; icon: LucideIcon; hint: string }[]
   { id: 'appearance', label: 'Appearance', icon: Palette, hint: 'Theme, colours and scale for this device' },
   { id: 'agents', label: 'Agents', icon: Bot, hint: 'MCP server and tokens' },
   { id: 'activity', label: 'Activity', icon: Activity, hint: 'What happened in this vault on this device. Kept encrypted in the vault folder, never synced, and never page text.' },
+  { id: 'about', label: 'About', icon: Info, hint: 'Version and updates' },
 ];
 
 export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {
@@ -110,6 +112,12 @@ export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {
                   <ExportSection />
                 </Section>
               </div>
+            )}
+
+            {current.id === 'about' && (
+              <Section>
+                <AboutSection />
+              </Section>
             )}
 
             {current.id === 'security' && (
