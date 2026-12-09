@@ -1,8 +1,9 @@
 // Settings, in tabs: the vault, security (passphrase, auto-lock), appearance, agents (MCP) and the activity log.
-import { Activity, Bot, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Activity, ArchiveRestore, Bot, FolderOpen, HardDrive, KeyRound, Lock, Monitor, Palette, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AgentsSection } from '@/components/agents';
 import { AppearanceSettings } from '@/components/appearance-settings';
+import { ExportSection } from '@/components/backup-settings';
 import { ActivityView } from '@/pages/activity';
 import { formatBytes } from '@/components/asset-viewer';
 import { PageFrame } from '@/components/shell';
@@ -17,10 +18,11 @@ function Section({ children }: { children: ReactNode }) {
 }
 
 
-export type SettingsTab = 'vault' | 'security' | 'appearance' | 'agents' | 'activity';
+export type SettingsTab = 'vault' | 'backup' | 'security' | 'appearance' | 'agents' | 'activity';
 
 const TABS: { id: SettingsTab; label: string; icon: LucideIcon; hint: string }[] = [
   { id: 'vault', label: 'Vault', icon: HardDrive, hint: 'Name, folder, contents' },
+  { id: 'backup', label: 'Backup', icon: ArchiveRestore, hint: 'Copies of this vault, and an export any app can read' },
   { id: 'security', label: 'Security', icon: ShieldCheck, hint: 'Passphrase and auto-lock' },
   { id: 'appearance', label: 'Appearance', icon: Palette, hint: 'Theme, colours and scale for this device' },
   { id: 'agents', label: 'Agents', icon: Bot, hint: 'MCP server and tokens' },
@@ -96,6 +98,12 @@ export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {
                     <TriangleAlert className="mt-px size-4 shrink-0" /> {w}
                   </div>
                 ))}
+              </Section>
+            )}
+
+            {current.id === 'backup' && (
+              <Section>
+                <ExportSection />
               </Section>
             )}
 

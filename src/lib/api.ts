@@ -212,6 +212,15 @@ export interface AuditEntry {
 export type RemoteConfig = { kind: 'folder'; path: string } | { kind: 'server'; url: string; token: string };
 export type RemoteView = { kind: 'folder'; path: string } | { kind: 'server'; url: string };
 
+export interface ExportReport {
+  dir: string;
+  pages: number;
+  databases: number;
+  files: number;
+  /** Ids of attachments whose bytes could not be read. */
+  failed: string[];
+}
+
 export interface SyncReport {
   pulled: number;
   pushed: number;
@@ -327,6 +336,8 @@ export const api = {
   /** Every file (Files screen), or with `trashed` the files in the trash. */
   files: (trashed: boolean) => invoke<AssetInfo[]>('files_list', { trashed }),
   saveAsset: (id: string, path: string) => invoke<void>('asset_save', { id, path }),
+  /** Export the whole vault as Markdown, CSV and files into a new folder inside `parent`. */
+  exportVault: (parent: string) => invoke<ExportReport>('vault_export', { parent }),
   /** Decrypted bytes of an attachment, in memory. */
   assetBytes: (id: string) => invoke<ArrayBuffer>('asset_bytes', { id }),
   /** Store the text read from an attachment, for search. */

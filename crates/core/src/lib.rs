@@ -10,6 +10,7 @@ pub mod crypto;
 pub mod csv_import;
 pub mod error;
 pub mod examples;
+pub mod export;
 pub mod history;
 pub mod keyfile;
 pub mod model;

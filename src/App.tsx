@@ -1,4 +1,4 @@
-import { CalendarDays, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
+import { ArchiveRestore, CalendarDays, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
@@ -118,6 +118,7 @@ function Shell() {
     { id: 'trash', keywords: 'trash deleted restore', label: 'Go to Trash', icon: Trash2, run: () => go({ name: 'trash' }) },
     { id: 'settings', keywords: 'settings passphrase theme preferences', label: 'Settings', icon: Settings, run: () => go({ name: 'settings' }) },
     { id: 'tags', keywords: 'tags labels filter group #', label: 'Go to Tags', icon: Tag, run: () => go({ name: 'tags', tags: [] }) },
+    { id: 'backup', keywords: 'backup export markdown csv restore copy', label: 'Go to Backup and export', icon: ArchiveRestore, run: () => go({ name: 'settings', tab: 'backup' }) },
     { id: 'activity', keywords: 'activity log history audit changes', label: 'Go to Activity', icon: History, run: () => go({ name: 'activity' }) },
     { id: 'lock', keywords: 'lock close vault', label: 'Lock the vault', icon: Lock, run: lock },
   ];

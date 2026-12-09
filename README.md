@@ -85,6 +85,9 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
   [activity log](docs/manual/06-settings.md#activity) that never holds page text.
 - **[Appearance](docs/manual/06-settings.md#appearance).** Light, dark or system theme; eight
   accent colours; four surface tones; UI scale 80–150%; editor text size; page width; reduce motion.
+- **[Export everything](docs/manual/06-settings.md#export-everything).** One click writes the
+  whole vault as Markdown pages, CSV databases and plain files, with working links between them,
+  so your data never depends on Quire.
 - **Files.** Paste, drop or attach files; images show inline, PDFs open in the viewer. They are
   encrypted into the vault and served to the window from memory, never written to disk in
   plaintext.
@@ -179,11 +182,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-84 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+88 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
 files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
 the task by its text), version history (sessions, agents, restore branches, thinning, database
 restore with moved and re-trashed rows, no plaintext, erase on purge), search (the query
-language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), files deleted for good leaving every synced device (while bytes another device still uses
+language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), files deleted for good leaving every synced device, the plaintext export (links, names, CSV round trip) (while bytes another device still uses
 stay), attachments in the trash (a trash on one
 device is not undone by an edit on another), which pages link to a file, and shared file bytes, backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
 devices syncing through a folder and through a live server, and the example workspace. The UI is

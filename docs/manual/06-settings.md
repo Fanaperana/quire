@@ -2,7 +2,7 @@
 
 [Manual home](README.md) · Previous: [Tags and search](05-tags-and-search.md)
 
-Open **Settings** in the sidebar. It has five tabs on the left.
+Open **Settings** in the sidebar. It has six tabs on the left.
 
 ## Vault
 
@@ -10,8 +10,31 @@ The vault's name, its folder, how much it holds, this device's id, and the encry
 
 ![Settings → Vault](images/25-settings-vault.png)
 
-To back up a vault, copy its folder while Quire is closed or the vault is locked. The copy stays
-encrypted and opens with the same passphrase or recovery key.
+To back up a vault, use [Backup](#backup).
+
+## Backup
+
+### Export everything
+
+**Export…** asks for a folder, then writes a new folder in it named after the vault and the date.
+Any Markdown editor (Obsidian, VS Code, Typora) and any spreadsheet opens what is inside:
+
+| In the vault | In the export |
+| --- | --- |
+| A page | `Title.md`, with its title, tags, icon and dates in YAML front matter at the top |
+| A page's sub-pages | A folder named like the page, next to `Title.md` |
+| A database | `Title.csv` (one row per row: title, every column, tags), `Title.md` with the columns, and a folder with one `.md` file per row and its properties |
+| An attachment | A file in `_files/`. Images and file links in pages point to it |
+| A link to another page | A relative Markdown link to that page's file |
+
+Pages and files in the trash stay out. Characters that file names cannot hold (`/ \ : * ? " < > |`)
+become `-`, and two pages with the same title get `Title (2)`.
+
+**The export is not encrypted.** It is a plain copy of your text and files. Keep it on a disk you
+trust, or delete it when you are done. Quire refuses to put it inside the vault folder, because
+that folder may be synced.
+
+Quire's CSV import reads the CSV files back, so a database can go out and come back in.
 
 ## Security
 

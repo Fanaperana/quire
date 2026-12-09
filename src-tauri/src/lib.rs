@@ -4,6 +4,7 @@
 
 mod asset_cmds;
 mod csv_cmds;
+mod data_cmds;
 mod history_cmds;
 mod protocol;
 mod settings;
@@ -692,6 +693,7 @@ pub fn run() {
             trash,
             pages_brief,
             csv_cmds::csv_preview,
+            data_cmds::vault_export,
             history_cmds::history_list,
             history_cmds::history_diff,
             csv_cmds::csv_import_new,
