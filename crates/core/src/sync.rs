@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::crypto;
 use crate::error::{Error, Result};
 use crate::keyfile::{self, KeyFile};
-use crate::model::{Object, Page};
+use crate::model::{Asset, AssetVersion, Object, Page};
 use crate::store::write_atomic;
 use crate::vault::{LOCAL_DIR, Vault};
 
@@ -449,7 +449,42 @@ fn merge(v: &Vault, remote: &dyn Remote, path: &str, report: &mut Report) -> Res
         v.state_mut()?.insert(Object::Page(copy));
         report.conflicts += 1;
     }
+    // An attachment changed on both sides (an edited PDF, a restored version): keep the winner's
+    // bytes and add the loser's as versions, so no saved content is lost.
+    if let (Object::Asset(w), Object::Asset(l)) = (winner, loser)
+        && !w.purged
+        && !l.purged
+        && let Some(merged) = merge_assets(w, l, v.device())
+    {
+        v.objects.put(&Object::Asset(merged.clone()))?;
+        v.state_mut()?.insert(Object::Asset(merged));
+        report.conflicts += 1;
+        // The merged object is now the local file: send it up.
+        return Ok(Merge::KeepLocal);
+    }
     Ok(if remote_wins { Merge::TakeRemote } else { Merge::KeepLocal })
+}
+
+/// The winner with every content only the loser holds added as a version (newest first, at most
+/// `MAX_ASSET_VERSIONS - 1`). `None` when the loser holds nothing new.
+fn merge_assets(w: &Asset, l: &Asset, device: &str) -> Option<Asset> {
+    let known = |b: &str| b == w.blob || w.versions.iter().any(|x| x.blob == b);
+    let loser_current = AssetVersion { blob: l.blob.clone(), size: l.size, at: l.content_at.clone().unwrap_or_else(|| l.created_at.clone()) };
+    let extra: Vec<AssetVersion> = std::iter::once(loser_current).chain(l.versions.iter().cloned()).filter(|x| !known(&x.blob)).collect();
+    if extra.is_empty() {
+        return None;
+    }
+    let mut m = w.clone();
+    for x in extra {
+        if !m.versions.iter().any(|y| y.blob == x.blob) {
+            m.versions.push(x);
+        }
+    }
+    m.versions.sort_by_key(|x| std::cmp::Reverse(crate::epoch(&x.at)));
+    m.versions.truncate(crate::change::MAX_ASSET_VERSIONS - 1);
+    m.rev = w.rev.max(l.rev) + 1;
+    m.device = device.to_string();
+    Some(m)
 }
 
 const CLONED_FILE: &str = "cloned.json";
@@ -509,6 +544,35 @@ mod tests {
 
     fn edit(v: &Vault, id: &str, b: &str) {
         apply(v, Change::UpdatePage { id: id.into(), patch: PagePatch { body: Some(b.into()), ..Default::default() } }).unwrap();
+    }
+
+    /// Regression (review): two devices that both changed an attachment lost one side's bytes.
+    #[test]
+    fn an_attachment_changed_on_two_devices_keeps_both_contents() {
+        let (_d1, a) = test_vault();
+        let remote_dir = tempfile::tempdir().unwrap();
+        let cfg = RemoteConfig::Folder { path: remote_dir.path().display().to_string() };
+        let p = mk(&a, "Forms", "");
+        let id = apply(&a, Change::AddAsset { name: "f.pdf".into(), mime: "application/pdf".into(), page: Some(p), bytes: b"blank".to_vec() }).unwrap()["id"].as_str().unwrap().to_string();
+        sync(&a, &cfg).unwrap();
+        let d2 = tempfile::tempdir().unwrap();
+        let bdir = d2.path().join("b");
+        clone_into(&FolderRemote { root: remote_dir.path().into() }, &bdir).unwrap();
+        let b = Vault::unlock(&bdir, "test passphrase", false).unwrap();
+
+        apply(&a, Change::UpdateAsset { asset: id.clone(), bytes: b"filled on A".to_vec() }).unwrap();
+        apply(&b, Change::UpdateAsset { asset: id.clone(), bytes: b"filled on B".to_vec() }).unwrap();
+        sync(&a, &cfg).unwrap();
+        let r = sync(&b, &cfg).unwrap();
+        assert_eq!(r.conflicts, 1, "{r:?}");
+        sync(&a, &cfg).unwrap();
+
+        for v in [&a, &b] {
+            let asset = v.state().unwrap().assets[&id].clone();
+            let mut contents: Vec<Vec<u8>> = std::iter::once(&asset.blob).chain(asset.versions.iter().map(|x| &x.blob)).map(|blob| v.blobs.get(blob).unwrap().to_vec()).collect();
+            contents.sort();
+            assert_eq!(contents, [b"blank".to_vec(), b"filled on A".to_vec(), b"filled on B".to_vec()]);
+        }
     }
 
     #[test]
