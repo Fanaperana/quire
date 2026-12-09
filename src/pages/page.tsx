@@ -113,6 +113,11 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
   const toast = useToast();
   const editor = useRef<EditorHandle>(null);
   const [title, setTitle] = useState(page.title);
+  // A page with no title (a new one) opens with the cursor in its title, so typing names it.
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!page.title) titleRef.current?.focus();
+  }, [page.id]); // once per page opened, not on each title change
   const [status, setStatus] = useState<'saved' | 'saving' | 'dirty'>('saved');
   const pending = useRef<{ body?: string; title?: string }>({});
   const timer = useRef<number | null>(null);
@@ -338,6 +343,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
             </IconPicker>
           </div>
           <textarea
+            ref={titleRef}
             aria-label="Page title"
             value={title}
             rows={1}

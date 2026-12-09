@@ -78,7 +78,8 @@ pub(super) fn move_page(v: &Vault, id: String, parent: Option<String>, order: f6
 pub(super) fn trash_page(v: &Vault, id: String) -> Result<Out> {
     let mut p = live_page(v, &id)?;
     p.deleted_at = Some(crate::now());
-    p.favorite = false;
+    // `favorite` stays: the sidebar hides trashed pages anyway, and a restore brings the page
+    // back as it was.
     touch(v, &mut p);
     save(v, Object::Page(p))?;
     Ok((Some(id), Value::Null))
