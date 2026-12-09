@@ -29,6 +29,16 @@ export function App() {
     );
   }, []);
   const onLocked = useCallback(() => setInfo(null), []);
+  // The splash in index.html covers the start; fade it out once the first real screen is drawn.
+  const ready = info !== undefined;
+  useEffect(() => {
+    if (!ready) return;
+    const splash = document.getElementById('splash');
+    if (!splash) return;
+    splash.classList.add('done');
+    const t = setTimeout(() => splash.remove(), 200);
+    return () => clearTimeout(t);
+  }, [ready]);
   if (info === undefined) return null;
   if (!info) return <LockScreen onOpen={setInfo} />;
   return (
