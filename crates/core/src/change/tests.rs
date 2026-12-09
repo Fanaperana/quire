@@ -510,7 +510,10 @@ mod asset_trash {
 #[test]
 fn a_restored_page_comes_back_as_it_was_and_stays_a_favorite() {
     let (_d, v) = test_vault();
-    let id = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Page, title: "Notes".into(), icon: None, body: String::new(), props: Default::default(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+    let id = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Page, title: "Notes".into(), icon: None, body: String::new(), props: Default::default(), schema: vec![] }).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     apply(&v, Change::UpdatePage { id: id.clone(), patch: serde_json::from_value(json!({ "favorite": true })).unwrap() }).unwrap();
     apply(&v, Change::TrashPage { id: id.clone() }).unwrap();
     assert!(crate::query::tree(&v.state().unwrap()).iter().all(|p| p.id != id), "a trashed favorite leaves the sidebar");
