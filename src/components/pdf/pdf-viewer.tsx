@@ -339,7 +339,7 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
               </Button>
             </Tip>
             <div className="mx-1 h-5 w-px bg-border" />
-            <EditTools mode={mode} onMode={pickMode} dirty={dirty} saving={saving} onSave={() => void save()} disabled={!doc} />
+            <EditTools mode={mode} onMode={pickMode} dirty={dirty} saving={saving} onSave={() => void save()} disabled={!doc || saving} />
             <div className="mx-1 h-5 w-px bg-border" />
             <Tip label={`Find in the PDF (${modKey} F)`}>
               <Button variant={find.open ? 'subtle' : 'ghost'} size="icon-sm" aria-label="Find in the PDF" onClick={() => (find.open ? closeFind() : openFind())} disabled={!doc}>
@@ -412,7 +412,9 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
             )}
             {/* pdf.js wants an absolutely placed scroll box with a .pdfViewer inside. */}
             <div className="relative min-w-0 flex-1 bg-muted">
-              <div ref={container} className="absolute inset-0 overflow-auto outline-none" tabIndex={0} aria-label="PDF pages">
+              {/* Inert while saving: the save writes a snapshot, then reloads it, so an edit made in
+                  between would be lost without a prompt. */}
+              <div ref={container} inert={saving} className={cn('absolute inset-0 overflow-auto outline-none', saving && 'opacity-80')} tabIndex={0} aria-label="PDF pages">
                 <div ref={viewerEl} className="pdfViewer" />
               </div>
               {!doc && !error && !locked && <div className="absolute inset-0 flex items-center justify-center text-[13px] text-faint">Opening…</div>}
