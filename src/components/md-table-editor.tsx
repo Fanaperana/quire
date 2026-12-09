@@ -9,6 +9,7 @@ import { parseTable, writeTable, type Grid } from '@/components/editor/md-table'
 import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/store';
+import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { cn, message } from '@/lib/utils';
 
@@ -51,10 +52,18 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
 
   const setCell = (r: number, c: number, v: string) => change(r < 0 ? { ...g, header: g.header.map((x, i) => (i === c ? v : x)) } : { ...g, rows: g.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) });
   const addRow = (at = g.rows.length) => change({ ...g, rows: [...g.rows.slice(0, at), Array(n).fill(''), ...g.rows.slice(at)] }, true);
-  const delRow = (r: number) => change({ ...g, rows: g.rows.filter((_, i) => i !== r) }, true);
+  const confirm = useConfirm();
+  // Ctrl+Z in the page undoes these too; the confirm is for a misclick.
+  const delRow = async (r: number) => {
+    if (await confirm({ title: 'Delete this row?', body: 'The row and its cells go away. Ctrl+Z in the page brings it back.', action: 'Delete row' })) change({ ...g, rows: g.rows.filter((_, i) => i !== r) }, true);
+  };
+  const delTable = async () => {
+    if (await confirm({ title: 'Delete this table?', body: 'The whole table goes away. Ctrl+Z in the page brings it back.', action: 'Delete table' })) replace(null);
+  };
   const addCol = (at = n) => change({ header: [...g.header.slice(0, at), `Column ${n + 1}`, ...g.header.slice(at)], rows: g.rows.map((row) => [...row.slice(0, at), '', ...row.slice(at)]) }, true);
-  const delCol = (c: number) => {
-    if (n <= 1) return replace(null);
+  const delCol = async (c: number) => {
+    if (n <= 1) return delTable();
+    if (!(await confirm({ title: `Delete the column "${g.header[c] ?? ''}"?`, body: 'The column and its cells go away. Ctrl+Z in the page brings it back.', action: 'Delete column' }))) return;
     change({ header: g.header.filter((_, i) => i !== c), rows: g.rows.map((row) => row.filter((_, i) => i !== c)) }, true);
   };
 
@@ -68,8 +77,8 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
       : []),
     { label: 'Insert column left', icon: ArrowLeftToLine, section: r >= 0, run: () => addCol(c) },
     { label: 'Insert column right', icon: ArrowRightToLine, run: () => addCol(c + 1) },
-    ...(r >= 0 ? [{ label: 'Delete row', icon: Trash2, danger: true, run: () => delRow(r) }] : []),
-    { label: 'Delete column', icon: Trash2, danger: r < 0, run: () => delCol(c) },
+    ...(r >= 0 ? [{ label: 'Delete row', icon: Trash2, danger: true, run: () => void delRow(r) }] : []),
+    { label: 'Delete column', icon: Trash2, danger: r < 0, run: () => void delCol(c) },
   ];
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
@@ -117,7 +126,7 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
         <Button variant="ghost" size="sm" className="h-6" onClick={() => void toDatabase()}>
           <Database /> Turn into database
         </Button>
-        <Button variant="ghost" size="sm" className="h-6 text-red hover:bg-red-soft" onClick={() => replace(null)} aria-label="Delete table">
+        <Button variant="ghost" size="sm" className="h-6 text-red hover:bg-red-soft" onClick={() => void delTable()} aria-label="Delete table">
           <Trash2 />
         </Button>
       </div>

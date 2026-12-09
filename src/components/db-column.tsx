@@ -8,6 +8,7 @@ import { Pill } from '@/components/ui';
 import { api, type DbView, type Hue, type Page, type PropDef, type PropKind, type PropValue, type SelectOption } from '@/lib/api';
 import { HUES, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
+import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { cn, message } from '@/lib/utils';
 
@@ -127,7 +128,10 @@ export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSch
     setSchema(s);
   };
 
-  const remove = () => {
+  const confirm = useConfirm();
+  const remove = async () => {
+    const ok = await confirm({ title: `Delete the column "${col.name}"?`, body: 'The column and its value in every row go away. You can get them back from the database history.', action: 'Delete column' });
+    if (!ok) return;
     setSchema(db.schema.filter((c) => c.id !== col.id));
     if (view.hidden?.includes(col.id)) setView({ hidden: view.hidden.filter((h) => h !== col.id) });
   };
@@ -200,7 +204,8 @@ export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSch
                         update({ options: col.options.map((o) => (o.name === from ? { ...o, name: to } : o)) });
                         void rewrite(col.id, (v) => (Array.isArray(v) ? (v.includes(from) ? v.map((x) => (x === from ? to : x)) : undefined) : v === from ? to : undefined));
                       }}
-                      onRemove={(n) => {
+                      onRemove={async (n) => {
+                        if (!(await confirm({ title: `Remove the option "${n}"?`, body: 'It is cleared from every row that has it. You can get it back from the database history.', action: 'Remove option' }))) return;
                         update({ options: col.options.filter((o) => o.name !== n) });
                         void rewrite(col.id, (v) => (Array.isArray(v) ? (v.includes(n) ? v.filter((x) => x !== n) : undefined) : v === n ? null : undefined));
                       }}
@@ -239,7 +244,7 @@ export function ColumnHeader({ col, index, db, rows, sort, view, setView, setSch
               {freeze.frozen ? <PinOff /> : <Pin />} {freeze.frozen ? 'Unfreeze columns' : 'Freeze up to this column'}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="my-1 h-px bg-border" />
-            <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={remove}>
+            <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => void remove()}>
               <Trash2 /> Delete column
             </DropdownMenu.Item>
           </DropdownMenu.Content>

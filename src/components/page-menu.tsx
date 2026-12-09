@@ -3,6 +3,7 @@ import { Copy, CornerLeftUp, FilePlus, Maximize2, PanelRight, Star, StarOff, Tra
 import type { HTMLAttributes, ReactNode } from 'react';
 import { ActionContextMenu, type MenuAction } from '@/components/action-menu';
 import type { PageSummary } from '@/lib/api';
+import { useConfirm } from '@/lib/confirm';
 import { useApp } from '@/lib/store';
 
 /** Actions on a page wherever it is listed (tree, Home, Tags, sub-pages, backlinks). The tree's
@@ -10,6 +11,7 @@ import { useApp } from '@/lib/store';
  * sub-page is made (the tree opens the folder). */
 export function usePageActions(page: PageSummary, onAddInside?: () => void): MenuAction[] {
   const { change, route, go, tree, newPage, openPeek } = useApp();
+  const confirm = useConfirm();
   const topOrder = tree.filter((p) => !p.parent).reduce((m, p) => Math.max(m, p.order), 0) + 1;
   return [
     { label: 'Open in side peek', icon: PanelRight, run: () => openPeek(page.id) },
@@ -33,10 +35,11 @@ export function usePageActions(page: PageSummary, onAddInside?: () => void): Men
       label: 'Move to trash',
       icon: Trash2,
       danger: true,
-      run: () =>
-        void change({ op: 'trash_page', id: page.id }, 'Moved to trash').then(() => {
-          if (route.name === 'page' && route.id === page.id) go({ name: 'home' });
-        }),
+      run: async () => {
+        if (!(await confirm({ title: `Move "${page.title || 'Untitled'}" to the trash?`, body: 'It goes to the trash with its sub-pages and attachments. You can restore it from there.', action: 'Move to trash' }))) return;
+        await change({ op: 'trash_page', id: page.id }, 'Moved to trash');
+        if (route.name === 'page' && route.id === page.id) go({ name: 'home' });
+      },
     },
   ];
 }

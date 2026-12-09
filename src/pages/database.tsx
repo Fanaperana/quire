@@ -15,6 +15,7 @@ import { Button, Checkbox, Empty, Input, Pill, Select, Tip } from '@/components/
 import { api, type DbView, type Page, type PropDef, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon, hueBg, hueText } from '@/lib/icons';
 import { useApp } from '@/lib/store';
+import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { cn, message } from '@/lib/utils';
 import { renderRows, useVirtualRows } from '@/components/virtual-rows';
@@ -199,8 +200,11 @@ function Table({ db, rows, all, inline, view, setView, setSchema, setOptions, se
       return n;
     });
   const allOn = rows.length > 0 && chosen.length === rows.length;
+  const confirm = useConfirm();
   const deleteChosen = async () => {
     const list = chosen;
+    const what = list.length === 1 ? `"${list[0]?.title || 'Untitled'}"` : `${list.length} rows`;
+    if (!(await confirm({ title: `Delete ${what}?`, body: `${list.length === 1 ? 'The row goes' : 'The rows go'} to the trash. You can restore ${list.length === 1 ? 'it' : 'them'} from there.`, action: 'Move to trash' }))) return;
     setSelected(new Set());
     try {
       for (const r of list) await api.apply({ op: 'trash_page', id: r.id });

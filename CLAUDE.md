@@ -16,6 +16,7 @@ Encrypted, local-first notes + project management (Notion structure, Obsidian-st
 - Never write page text, titles or attachment bytes to disk in plaintext outside an export the user starts. No plaintext in logs, errors or the audit log (ids and op names only).
 - Vault file names stay keyed hashes. `vault.json` holds no page data.
 - New change kinds: add to `Change`, give them an audit name, and add a test.
+- Every delete or remove action in the UI asks first with `useConfirm()` (`src/lib/confirm.tsx`), even when it goes to the trash or Ctrl+Z undoes it: the user misclicks. View settings (a filter, a hidden column) are not deletions.
 - Gate before commit: `cargo fmt --all --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `pnpm typecheck`. Run it with `CARGO_TARGET_DIR=target/gate`.
 - Commit and push on `main` as you go (the user's preference).
 - UI tests from the user's side: `pnpm dev:app`, then the Tauri MCP server (bridge on 127.0.0.1:9223, or 9224 when Dossier's dev app holds 9223). CodeMirror ignores synthetic key presses: type with `document.execCommand('insertText', …)` and dispatch `keydown` for Enter. The test vault lives in `tmp/ui-vault` (gitignored).

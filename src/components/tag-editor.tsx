@@ -5,6 +5,7 @@ import { Popover } from 'radix-ui';
 import { useEffect, useMemo, useState } from 'react';
 import { TagPill } from '@/components/ui';
 import { api, type TagCount } from '@/lib/api';
+import { useConfirm } from '@/lib/confirm';
 import { useApp } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -36,6 +37,10 @@ export function useAllTags() {
 
 export function TagEditor({ tags, onChange, className }: { tags: string[]; onChange(tags: string[]): void; className?: string }) {
   const { go } = useApp();
+  const confirm = useConfirm();
+  const removeTag = async (t: string) => {
+    if (await confirm({ title: `Remove #${t} from this page?`, body: 'Only this page loses the tag. You can add it again.', action: 'Remove tag' })) onChange(tags.filter((x) => x !== t));
+  };
   const all = useAllTags();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -56,7 +61,7 @@ export function TagEditor({ tags, onChange, className }: { tags: string[]; onCha
     <div className={cn('flex min-h-7 flex-wrap items-center gap-1', className)}>
       <Tag className="mr-0.5 size-3.5 shrink-0 text-faint" aria-hidden />
       {tags.map((t) => (
-        <TagPill key={t} tag={t} onClick={() => go({ name: 'tags', tags: [t] })} onRemove={() => onChange(tags.filter((x) => x !== t))} />
+        <TagPill key={t} tag={t} onClick={() => go({ name: 'tags', tags: [t] })} onRemove={() => void removeTag(t)} />
       ))}
       <Popover.Root
         open={open}
@@ -82,7 +87,7 @@ export function TagEditor({ tags, onChange, className }: { tags: string[]; onCha
                   e.preventDefault();
                   const it = items[hi];
                   if (it) add(it.name);
-                } else if (e.key === 'Backspace' && !q && tags.length) onChange(tags.slice(0, -1));
+                } else if (e.key === 'Backspace' && !q && tags.length) void removeTag(tags[tags.length - 1]!);
               }}
               placeholder="Find or create a tag…"
               className="mb-1 h-8 w-full rounded-md border border-input bg-card px-2 outline-none placeholder:text-faint focus:border-ring"

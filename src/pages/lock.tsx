@@ -4,6 +4,7 @@ import { ArrowLeft, Copy, FolderOpen, KeyRound, Lock, NotebookPen, Plus, Trash2,
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Checkbox, Field, Input } from '@/components/ui';
 import { api, type VaultInfo, type Workspace } from '@/lib/api';
+import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { message, relative, shortPath } from '@/lib/utils';
 
@@ -31,6 +32,10 @@ export function LockScreen({ onOpen }: { onOpen(info: VaultInfo): void }) {
   const [step, setStep] = useState<Step>({ name: 'list' });
   const [list, setList] = useState<Workspace[] | null>(null);
   const toast = useToast();
+  const confirm = useConfirm();
+  const forget = async (w: Workspace) => {
+    if (await confirm({ title: `Remove "${w.name}" from this list?`, body: 'The vault folder and its files are not touched. Use Open folder to add it back.', action: 'Remove from list' })) await api.forgetWorkspace(w.path).then(load);
+  };
 
   const load = () => void api.workspaces().then(setList, (e) => toast(message(e), 'error'));
   useEffect(load, [toast]);
@@ -81,7 +86,7 @@ export function LockScreen({ onOpen }: { onOpen(info: VaultInfo): void }) {
                     aria-label={`Forget ${w.name}`}
                     title="Remove from this list (the folder is not touched)"
                     className="opacity-0 group-hover:opacity-100 focus:opacity-100"
-                    onClick={() => void api.forgetWorkspace(w.path).then(load)}
+                    onClick={() => void forget(w)}
                   >
                     <Trash2 />
                   </Button>

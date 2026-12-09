@@ -4,6 +4,7 @@ import { App } from './App';
 import { TooltipProvider } from './components/ui';
 import './index.css';
 import { applyAppearance, loadAppearance, saveAppearance, stepScale } from './lib/appearance';
+import { ConfirmProvider } from './lib/confirm';
 import { applyTheme, storedTheme } from './lib/theme';
 import { ToastProvider } from './lib/toast';
 
@@ -22,7 +23,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <TooltipProvider>
       <ToastProvider>
-        <App />
+        <ConfirmProvider>
+          <App />
+        </ConfirmProvider>
       </ToastProvider>
     </TooltipProvider>
   </StrictMode>,
