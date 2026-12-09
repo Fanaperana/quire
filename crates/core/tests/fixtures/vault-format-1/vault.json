@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "7c87b16a-d25b-4803-9b20-06278158f309",
+  "name": "Fixture",
+  "created_at": "2026-12-09T19:39:37.3248919Z",
+  "kdf": {
+    "m_kib": 64,
+    "t": 1,
+    "p": 1,
+    "salt": "73c362592b724333b9a66001312acb20"
+  },
+  "wrapped": {
+    "nonce": "19cc1f01e9e9084e11c08791f6d09cadbadb79797ec34ea4",
+    "ct": "6acf44f42dc724415a55aee450e0f46d271ab835ee6521ea7c268e0cd033993d4c8ffe730c5b055b8e5968b0bd026f92"
+  },
+  "recovery_kdf": {
+    "m_kib": 64,
+    "t": 1,
+    "p": 1,
+    "salt": "52c301433bf2cd2444e7e0e6172a2984"
+  },
+  "recovery": {
+    "nonce": "88271b8e43d203b6da40509b44e8f3a3d6ee7cf054aa782b",
+    "ct": "69750ca0ab9f2c99a37d861d064dcad39740cf3a77023278676fbe45e3e7aaf99255caee928cebfd88d39ddff416221b"
+  }
+}

@@ -33,14 +33,15 @@ impl ObjectStore {
 
     pub fn seal(&self, obj: &Object) -> Result<(String, Vec<u8>)> {
         let name = self.name_for(obj.id());
-        let json = zeroize::Zeroizing::new(serde_json::to_vec(obj)?);
+        let json = zeroize::Zeroizing::new(serde_json::to_vec(&crate::migrate::stamp(serde_json::to_value(obj)?))?);
         Ok((name.clone(), crypto::seal_blob(&self.enc, &name, &json)))
     }
 
     /// Decrypt an object file. `name` is its file name; the id inside must hash to it.
     pub fn open(&self, name: &str, data: &[u8]) -> Result<Object> {
         let plain = crypto::open_blob(&self.enc, name, data)?;
-        let obj: Object = serde_json::from_slice(&plain).map_err(|e| Error::Corrupt(format!("object {name}: {e}")))?;
+        let raw: serde_json::Value = serde_json::from_slice(&plain).map_err(|e| Error::Corrupt(format!("object {name}: {e}")))?;
+        let obj: Object = serde_json::from_value(crate::migrate::upgrade(raw, name)?).map_err(|e| Error::Corrupt(format!("object {name}: {e}")))?;
         if self.name_for(obj.id()) != name {
             return Err(Error::Corrupt(format!("object {name} holds another id")));
         }

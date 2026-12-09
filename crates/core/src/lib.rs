@@ -14,6 +14,7 @@ pub mod examples;
 pub mod export;
 pub mod history;
 pub mod keyfile;
+pub mod migrate;
 pub mod model;
 pub mod query;
 pub mod recovery;

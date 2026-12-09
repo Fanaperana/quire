@@ -16,6 +16,7 @@ Encrypted, local-first notes + project management (Notion structure, Obsidian-st
 - Never write page text, titles or attachment bytes to disk in plaintext outside an export the user starts. No plaintext in logs, errors or the audit log (ids and op names only).
 - Vault file names stay keyed hashes. `vault.json` holds no page data.
 - New change kinds: add to `Change`, give them an audit name, and add a test.
+- Stored formats: bump `migrate::SCHEMA` when a record gains a field an older app must not drop (and add the upgrade step + test); bump `keyfile::FORMAT` only for a layout an older app must not open. Never edit `crates/core/tests/fixtures/vault-format-1`: every build must open it.
 - Every delete or remove action in the UI asks first with `useConfirm()` (`src/lib/confirm.tsx`), even when it goes to the trash or Ctrl+Z undoes it: the user misclicks. View settings (a filter, a hidden column) are not deletions.
 - Gate before commit: `cargo fmt --all --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `pnpm typecheck`. Run it with `CARGO_TARGET_DIR=target/gate`.
 - Commit and push on `main` as you go (the user's preference).

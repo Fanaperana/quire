@@ -186,13 +186,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-93 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+95 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
 files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
 the task by its text), version history (sessions, agents, restore branches, thinning, database
 restore with moved and re-trashed rows, no plaintext, erase on purge), search (the query
 language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), files deleted for good leaving every synced device (while bytes another device still uses
 stay), the plaintext export (links, names, CSV read back, trash left out), backups (restore,
-damaged records, unsafe zips, daily rotation), attachments in the trash (a trash on one
+damaged records, unsafe zips, daily rotation), record formats (a vault made by the first version
+opens with everything in it; records from a newer app are refused, not half-read), attachments in the trash (a trash on one
 device is not undone by an edit on another), which pages link to a file, and shared file bytes, backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
 devices syncing through a folder and through a live server, and the example workspace. The UI is
 tested from the user's side through the Tauri MCP bridge: creating and unlocking vaults, editing,

@@ -9,6 +9,9 @@ use crate::crypto::{self, KdfParams, Key, Sealed};
 use crate::error::{Error, Result};
 
 pub const FILE_NAME: &str = "vault.json";
+/// The `vault.json` format this app writes. Bump it when the folder layout or key wrapping
+/// changes in a way an older app must not open.
+pub const FORMAT: u32 = 1;
 const WRAP_AAD: &[u8] = b"quire/dek/v1";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -38,7 +41,7 @@ impl KeyFile {
         let wrapped = crypto::seal(&kdf.derive(passphrase.as_bytes())?, &dek.0, WRAP_AAD);
         let rk = crypto::normalize_recovery_key(&recovery_key);
         let recovery = crypto::seal(&recovery_kdf.derive(rk.as_bytes())?, &dek.0, WRAP_AAD);
-        let keyfile = KeyFile { format: 1, id: uuid::Uuid::new_v4().to_string(), name: name.trim().to_string(), created_at: crate::now(), kdf, wrapped, recovery_kdf, recovery };
+        let keyfile = KeyFile { format: FORMAT, id: uuid::Uuid::new_v4().to_string(), name: name.trim().to_string(), created_at: crate::now(), kdf, wrapped, recovery_kdf, recovery };
         Ok(NewVault { keyfile, dek, recovery_key })
     }
 
@@ -79,8 +82,8 @@ impl KeyFile {
         let p = dir.join(FILE_NAME);
         let text = std::fs::read_to_string(&p).map_err(|_| Error::NotFound(format!("no vault at {}", dir.display())))?;
         let kf: KeyFile = serde_json::from_str(&text).map_err(|e| Error::Corrupt(format!("vault.json: {e}")))?;
-        if kf.format != 1 {
-            return Err(Error::Corrupt(format!("vault format {} is newer than this app", kf.format)));
+        if kf.format > FORMAT {
+            return Err(Error::Newer(format!("this vault (format {}, this app reads up to {FORMAT})", kf.format)));
         }
         Ok(kf)
     }

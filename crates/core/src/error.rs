@@ -13,6 +13,8 @@ pub enum Error {
     Invalid(String),
     #[error("the vault file is damaged: {0}")]
     Corrupt(String),
+    #[error("{0} was made by a newer version of Quire: update Quire to open it")]
+    Newer(String),
     #[error("sync failed: {0}")]
     Remote(String),
     #[error("file error: {0}")]
