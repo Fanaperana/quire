@@ -131,8 +131,9 @@ pub(super) fn restore_database(v: &Vault, database: &str, at: &str) -> Result<us
         let row_then = first_move.get(&p.id).map_or(row_now, |m| !m.joined);
         if !row_then || after(&p.created_at) {
             if after(&p.created_at) {
-                // Made after that time: to the trash (restorable from there).
-                if p.deleted_at.is_none() {
+                // Made after that time: to the trash (restorable from there). One that was made
+                // here and has moved away since lives elsewhere now: it stays.
+                if row_now && p.deleted_at.is_none() {
                     p.deleted_at = Some(crate::now());
                     touch(v, &mut p);
                     save(v, Object::Page(p))?;
@@ -140,7 +141,8 @@ pub(super) fn restore_database(v: &Vault, database: &str, at: &str) -> Result<us
                 }
             } else {
                 // Moved in after that time: back to where it came from (the top level if that is gone).
-                let from = first_move.get(&p.id).and_then(|m| m.other.clone()).filter(|id| v.state().is_ok_and(|st| st.pages.get(id).is_some_and(|x| !x.purged)));
+                // Never under itself: if its old parent now sits under it, the top level.
+                let from = first_move.get(&p.id).and_then(|m| m.other.clone()).filter(|id| v.state().is_ok_and(|st| st.pages.get(id).is_some_and(|x| !x.purged) && !makes_cycle(&st, &p.id, id)));
                 p.parent = from.clone();
                 touch(v, &mut p);
                 save(v, Object::Page(p.clone()))?;
@@ -149,7 +151,8 @@ pub(super) fn restore_database(v: &Vault, database: &str, at: &str) -> Result<us
             }
             continue;
         }
-        let moved_from = (!row_now).then(|| p.parent.clone());
+        // Back into the database, unless the database now sits under this row (that would loop).
+        let moved_from = (!row_now && !makes_cycle(&*v.state()?, &p.id, database)).then(|| p.parent.clone());
         if moved_from.is_some() {
             p.parent = Some(database.into());
         }

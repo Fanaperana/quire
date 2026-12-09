@@ -73,6 +73,20 @@ pub(super) fn live_page(v: &Vault, id: &str) -> Result<Page> {
     Ok(p)
 }
 
+/// Would putting `page` under `parent` make a loop (the parent is the page or one of its own
+/// sub-pages)? A tree that already loops, or is deeper than any real one, counts as a loop.
+pub(super) fn makes_cycle(st: &crate::vault::State, page: &str, parent: &str) -> bool {
+    let mut cur = Some(parent);
+    for _ in 0..=st.pages.len() {
+        match cur {
+            None => return false,
+            Some(c) if c == page => return true,
+            Some(c) => cur = st.pages.get(c).and_then(|x| x.parent.as_deref()),
+        }
+    }
+    true
+}
+
 /// A live page that is a database.
 pub(super) fn live_database(v: &Vault, id: &str) -> Result<Page> {
     let p = live_page(v, id)?;

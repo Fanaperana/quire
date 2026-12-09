@@ -62,14 +62,9 @@ pub(super) fn move_page(v: &Vault, id: String, parent: Option<String>, order: f6
     let mut p = live_page(v, &id)?;
     if let Some(np) = &parent {
         live_page(v, np)?;
-        let st = v.state()?;
         // Refuse a move under itself or one of its own sub-pages.
-        let mut cur = Some(np.clone());
-        while let Some(c) = cur {
-            if c == id {
-                return Err(Error::Invalid("a page cannot move inside itself".into()));
-            }
-            cur = st.pages.get(&c).and_then(|x| x.parent.clone());
+        if makes_cycle(&*v.state()?, &id, np) {
+            return Err(Error::Invalid("a page cannot move inside itself".into()));
         }
     }
     let from = std::mem::replace(&mut p.parent, parent.clone());

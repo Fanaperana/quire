@@ -357,3 +357,80 @@ mod asset_versions {
         assert!(v.blobs.get(&a.versions[0].blob).is_err());
     }
 }
+
+mod restore_review {
+    use super::*;
+    use crate::history::SESSION_GAP;
+    use crate::test_clock::advance;
+
+    fn db(v: &Vault, title: &str) -> String {
+        apply(v, Change::CreatePage { parent: None, kind: PageKind::Database, title: title.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn mv(v: &Vault, id: &str, parent: Option<&str>) {
+        apply(v, Change::MovePage { id: id.into(), parent: parent.map(String::from), order: 1.0 }).unwrap();
+    }
+
+    fn mark() -> String {
+        advance(SESSION_GAP + 1);
+        let t = crate::now();
+        advance(60);
+        t
+    }
+
+    fn no_loops(v: &Vault) {
+        let st = v.state().unwrap();
+        for p in st.pages.values() {
+            assert!(!p.parent.as_deref().is_some_and(|par| crate::change::write::makes_cycle(&st, &p.id, par)), "page {} is in a loop", p.title);
+        }
+    }
+
+    /// Regression: putting a row back into a database that had moved under it made a loop, and
+    /// the next move into that tree never ended.
+    #[test]
+    fn restore_never_puts_a_row_under_itself() {
+        let (_d, v) = test_vault();
+        let d = db(&v, "Tasks");
+        let r = create(&v, Some(&d), "Row");
+        let t = mark();
+        mv(&v, &r, None);
+        mv(&v, &d, Some(&r));
+        apply(&v, Change::RestoreDatabase { database: d.clone(), at: t }).unwrap();
+        no_loops(&v);
+        let x = create(&v, None, "X");
+        mv(&v, &x, Some(&r));
+    }
+
+    /// The same loop through the other branch: a row that joined is sent back to a parent that
+    /// now sits under it.
+    #[test]
+    fn restore_never_sends_a_row_back_under_itself() {
+        let (_d, v) = test_vault();
+        let d = db(&v, "Tasks");
+        let x = create(&v, None, "Old home");
+        let r = create(&v, Some(&x), "Row");
+        let t = mark();
+        mv(&v, &r, Some(&d));
+        mv(&v, &x, Some(&r));
+        apply(&v, Change::RestoreDatabase { database: d.clone(), at: t }).unwrap();
+        no_loops(&v);
+        assert_eq!(v.state().unwrap().pages[&r].parent, None, "to the top level");
+    }
+
+    /// Regression: a page made in the database after the time and moved out went to the trash.
+    #[test]
+    fn restore_leaves_pages_that_moved_away() {
+        let (_d, v) = test_vault();
+        let (d, notes) = (db(&v, "Tasks"), create(&v, None, "Notes"));
+        let t = mark();
+        let r = create(&v, Some(&d), "Made later");
+        mv(&v, &r, Some(&notes));
+        apply(&v, Change::RestoreDatabase { database: d, at: t }).unwrap();
+        let p = v.state().unwrap().pages[&r].clone();
+        assert!(p.deleted_at.is_none());
+        assert_eq!(p.parent.as_deref(), Some(notes.as_str()));
+    }
+}
