@@ -55,10 +55,13 @@ pub(super) fn duplicate(v: &Vault, src: &Page, parent: Option<String>, top: bool
 
 pub(super) fn purge_assets_of(v: &Vault, page_id: &str) -> Result<()> {
     let assets: Vec<Asset> = v.state()?.assets.values().filter(|a| a.page.as_deref() == Some(page_id) && !a.purged).cloned().collect();
+    let mut blobs = Vec::new();
     for a in assets {
-        v.blobs.delete(&a.blob)?;
+        blobs.push(a.blob);
+        blobs.extend(a.versions.into_iter().map(|x| x.blob));
         let t = Asset { id: a.id, page: a.page, purged: true, rev: a.rev + 1, device: v.device().to_string(), created_at: crate::now(), ..Default::default() };
         save(v, Object::Asset(t))?;
     }
-    Ok(())
+    // After the purged objects are saved: a blob another attachment still holds stays.
+    super::assets::delete_unused(v, &blobs)
 }

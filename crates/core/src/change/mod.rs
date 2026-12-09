@@ -20,7 +20,7 @@ mod tests;
 mod versions;
 mod write;
 
-pub use assets::MAX_TEXT_CHARS;
+pub use assets::{MAX_ASSET_VERSIONS, MAX_TEXT_CHARS};
 pub use audit::{AuditEntry, audit, audit_by, recent_audit};
 use ops::*;
 use versions::*;
@@ -134,6 +134,19 @@ pub enum Change {
         asset: String,
         text: String,
     },
+    /// Replace an attachment's bytes (a filled-in or marked-up PDF). The old bytes stay as a
+    /// version; only the newest [`MAX_ASSET_VERSIONS`] contents are kept.
+    UpdateAsset {
+        asset: String,
+        #[serde(skip)]
+        bytes: Vec<u8>,
+    },
+    /// Make an earlier content (named by its blob) the current one; the current one becomes a
+    /// version.
+    RestoreAssetVersion {
+        asset: String,
+        blob: String,
+    },
 }
 
 /// One row of an import: its name and property values by column id.
@@ -165,6 +178,8 @@ impl Change {
             Change::RestoreDatabase { .. } => "database.restore",
             Change::AddAsset { .. } => "asset.add",
             Change::SetAssetText { .. } => "asset.text",
+            Change::UpdateAsset { .. } => "asset.update",
+            Change::RestoreAssetVersion { .. } => "asset.restore_version",
         }
     }
 }
@@ -264,6 +279,8 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
         }
         Change::AddAsset { name, mime, page: pg, bytes } => assets::add(v, name, mime, pg, &bytes)?,
         Change::SetAssetText { asset, text } => assets::set_text(v, asset, text)?,
+        Change::UpdateAsset { asset, bytes } => assets::update(v, asset, &bytes)?,
+        Change::RestoreAssetVersion { asset, blob } => assets::restore_version(v, asset, &blob)?,
     };
     audit_by(v, name, target.as_deref(), by)?;
     Ok(out)

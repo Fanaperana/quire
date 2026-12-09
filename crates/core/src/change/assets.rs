@@ -1,13 +1,18 @@
-//! Changes to attachments: add one, and store the text read from it.
+//! Changes to attachments: add one, store the text read from it, replace its bytes (keeping
+//! the old ones as versions), restore a version, and delete the bytes of purged ones.
 
 use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
-use crate::model::{Asset, Object};
+use crate::model::{Asset, AssetVersion, Object};
+use crate::vault::State;
 use crate::vault::Vault;
 
 use super::Out;
 use super::write::*;
+
+/// The most contents kept for one attachment: the current one and 19 earlier ones.
+pub const MAX_ASSET_VERSIONS: usize = 20;
 
 /// The most text kept for one attachment, in characters (about 400 dense PDF pages).
 pub const MAX_TEXT_CHARS: usize = 1_000_000;
@@ -39,4 +44,61 @@ pub(super) fn set_text(v: &Vault, id: String, text: String) -> Result<Out> {
 
 pub(super) fn live_asset(v: &Vault, id: &str) -> Result<Asset> {
     v.state()?.assets.get(id).filter(|a| !a.purged).cloned().ok_or_else(|| Error::NotFound(format!("attachment {id}")))
+}
+
+pub(super) fn update(v: &Vault, id: String, bytes: &[u8]) -> Result<Out> {
+    // The bytes never come from JSON (`serde(skip)`): an `update_asset` sent through `apply`
+    // arrives empty and must not wipe the file.
+    if bytes.is_empty() {
+        return Err(Error::Invalid("the new file is empty".into()));
+    }
+    let mut a = live_asset(v, &id)?;
+    let blob = v.blobs.put(bytes)?;
+    if blob == a.blob {
+        return Ok((Some(id), Value::Null));
+    }
+    let old = AssetVersion { blob: std::mem::replace(&mut a.blob, blob), size: a.size, at: a.content_at.take().unwrap_or_else(|| a.created_at.clone()) };
+    a.versions.insert(0, old);
+    // Saving bytes equal to an earlier version makes it current: it is not listed twice.
+    a.versions.retain(|x| x.blob != a.blob);
+    a.size = bytes.len() as u64;
+    a.content_at = Some(crate::now());
+    // The new bytes have their own text; the window reads it again.
+    a.text = None;
+    let dropped: Vec<String> = a.versions.drain((MAX_ASSET_VERSIONS - 1).min(a.versions.len())..).map(|x| x.blob).collect();
+    a.rev += 1;
+    a.device = v.device().to_string();
+    save(v, Object::Asset(a))?;
+    delete_unused(v, &dropped)?;
+    Ok((Some(id), Value::Null))
+}
+
+pub(super) fn restore_version(v: &Vault, id: String, blob: &str) -> Result<Out> {
+    let mut a = live_asset(v, &id)?;
+    let i = a.versions.iter().position(|x| x.blob == blob).ok_or_else(|| Error::NotFound("that version".into()))?;
+    let back = a.versions.remove(i);
+    let current = AssetVersion { blob: std::mem::replace(&mut a.blob, back.blob), size: a.size, at: a.content_at.take().unwrap_or_else(|| a.created_at.clone()) };
+    a.versions.insert(0, current);
+    a.size = back.size;
+    a.content_at = Some(crate::now());
+    a.text = None;
+    a.rev += 1;
+    a.device = v.device().to_string();
+    save(v, Object::Asset(a))?;
+    Ok((Some(id), Value::Null))
+}
+
+/// Does any live attachment hold this blob, now or as a version? Blobs are named by their
+/// content, so the same file attached twice shares one.
+fn in_use(st: &State, blob: &str) -> bool {
+    st.assets.values().any(|a| !a.purged && (a.blob == blob || a.versions.iter().any(|x| x.blob == blob)))
+}
+
+/// Delete the blobs no live attachment holds any more.
+pub(super) fn delete_unused(v: &Vault, blobs: &[String]) -> Result<()> {
+    let unused: Vec<&String> = {
+        let st = v.state()?;
+        blobs.iter().filter(|b| !in_use(&st, b)).collect()
+    };
+    unused.into_iter().try_for_each(|b| v.blobs.delete(b))
 }

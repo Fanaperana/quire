@@ -260,6 +260,7 @@ export type Change =
   | { op: 'purge_page'; id: string }
   | { op: 'restore_version'; page: string; version: number }
   | { op: 'restore_database'; database: string; at: string }
+  | { op: 'restore_asset_version'; asset: string; blob: string }
   | { op: 'set_task'; page: string; line: number; done: boolean; text?: string }
   | { op: 'set_task_due'; page: string; line: number; due: string | null; text?: string }
   | { op: 'update_rows'; database: string; rows: Record<string, Record<string, PropValue>> }
@@ -315,6 +316,9 @@ export const api = {
   setAssetText: (id: string, text: string) => invoke<void>('asset_set_text', { id, text }),
   /** PDFs whose text was never read. */
   assetsWithoutText: () => invoke<string[]>('assets_without_text'),
+  /** Replace an attachment's bytes; the old bytes stay as a version. */
+  updateAssetBytes: (id: string, bytes: Uint8Array) => invoke<void>('asset_update_bytes', bytes, { headers: { 'x-asset': id } }),
+  assetVersions: (id: string) => invoke<{ current_at: string; versions: { blob: string; size: number; at: string }[] }>('asset_versions', { id }),
 
   syncStatus: () => invoke<SyncStatus>('sync_status'),
   syncConfigure: (config: RemoteConfig | null) => invoke<void>('sync_configure', { config }),

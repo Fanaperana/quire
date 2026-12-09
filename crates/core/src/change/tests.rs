@@ -276,3 +276,84 @@ mod restore {
         out
     }
 }
+
+mod asset_versions {
+    use super::*;
+    use crate::change::MAX_ASSET_VERSIONS;
+
+    fn add(v: &Vault, page: &str, bytes: &[u8]) -> String {
+        apply(v, Change::AddAsset { name: "form.pdf".into(), mime: "application/pdf".into(), page: Some(page.into()), bytes: bytes.to_vec() }).unwrap()["id"].as_str().unwrap().to_string()
+    }
+
+    fn bytes(v: &Vault, id: &str) -> Vec<u8> {
+        let blob = v.state().unwrap().assets[id].blob.clone();
+        v.blobs.get(&blob).unwrap().to_vec()
+    }
+
+    #[test]
+    fn an_update_keeps_the_old_bytes_and_a_restore_swaps_them() {
+        let (_d, v) = test_vault();
+        let page = create(&v, None, "Forms");
+        let id = add(&v, &page, b"blank form");
+        apply(&v, Change::SetAssetText { asset: id.clone(), text: "old text".into() }).unwrap();
+        apply(&v, Change::UpdateAsset { asset: id.clone(), bytes: b"filled form".to_vec() }).unwrap();
+        assert_eq!(bytes(&v, &id), b"filled form");
+        let a = v.state().unwrap().assets[&id].clone();
+        assert_eq!(a.versions.len(), 1);
+        assert_eq!(a.size, 11);
+        assert!(a.text.is_none(), "new bytes get their text read again");
+
+        apply(&v, Change::RestoreAssetVersion { asset: id.clone(), blob: a.versions[0].blob.clone() }).unwrap();
+        assert_eq!(bytes(&v, &id), b"blank form");
+        let a = v.state().unwrap().assets[&id].clone();
+        assert_eq!(a.versions.len(), 1, "the filled form is now the version");
+        assert_eq!(v.blobs.get(&a.versions[0].blob).unwrap().as_slice(), b"filled form");
+        // Bytes never come from JSON: an update sent as JSON arrives empty and is refused.
+        let json: Change = serde_json::from_value(serde_json::json!({ "op": "update_asset", "asset": id })).unwrap();
+        assert!(matches!(apply(&v, json), Err(Error::Invalid(_))));
+        assert_eq!(bytes(&v, &id), b"blank form");
+        // Saving the same bytes again changes nothing.
+        apply(&v, Change::UpdateAsset { asset: id.clone(), bytes: b"blank form".to_vec() }).unwrap();
+        assert_eq!(v.state().unwrap().assets[&id].versions.len(), 1);
+    }
+
+    #[test]
+    fn only_the_newest_contents_stay_and_old_blobs_are_deleted() {
+        let (_d, v) = test_vault();
+        let page = create(&v, None, "Forms");
+        let id = add(&v, &page, b"v0");
+        let first = v.state().unwrap().assets[&id].blob.clone();
+        for i in 1..=MAX_ASSET_VERSIONS + 2 {
+            apply(&v, Change::UpdateAsset { asset: id.clone(), bytes: format!("v{i}").into_bytes() }).unwrap();
+        }
+        let a = v.state().unwrap().assets[&id].clone();
+        assert_eq!(a.versions.len(), MAX_ASSET_VERSIONS - 1);
+        assert!(v.blobs.get(&first).is_err(), "the oldest bytes are gone from disk");
+        assert!(a.versions.iter().all(|x| v.blobs.get(&x.blob).is_ok()));
+    }
+
+    /// Regression: purging one of two attachments with the same bytes deleted the shared blob.
+    #[test]
+    fn a_purge_keeps_bytes_another_attachment_holds() {
+        let (_d, v) = test_vault();
+        let (one, two) = (create(&v, None, "One"), create(&v, None, "Two"));
+        add(&v, &one, b"same bytes");
+        let kept = add(&v, &two, b"same bytes");
+        apply(&v, Change::TrashPage { id: one.clone() }).unwrap();
+        apply(&v, Change::PurgePage { id: one }).unwrap();
+        assert_eq!(bytes(&v, &kept), b"same bytes");
+    }
+
+    #[test]
+    fn a_purge_deletes_every_version() {
+        let (_d, v) = test_vault();
+        let page = create(&v, None, "Forms");
+        let id = add(&v, &page, b"a");
+        apply(&v, Change::UpdateAsset { asset: id.clone(), bytes: b"b".to_vec() }).unwrap();
+        let a = v.state().unwrap().assets[&id].clone();
+        apply(&v, Change::TrashPage { id: page.clone() }).unwrap();
+        apply(&v, Change::PurgePage { id: page }).unwrap();
+        assert!(v.blobs.get(&a.blob).is_err());
+        assert!(v.blobs.get(&a.versions[0].blob).is_err());
+    }
+}

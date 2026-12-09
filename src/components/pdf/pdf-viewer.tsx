@@ -1,11 +1,12 @@
 // A full PDF viewer on pdf.js: continuous pages with selectable text and working links,
 // thumbnails, the outline, find with highlights (match case, whole words), page jump, zoom
-// (fit width, fit page, 25% to 400%), rotation, print and Save a copy. The PDF is decrypted into
-// memory by the core and never touches the disk.
+// (fit width, fit page, 25% to 400%), rotation, print and Save a copy, plus form filling and
+// annotations with versions (pdf-edit.tsx). The PDF is decrypted into memory by the core and never
+// touches the disk.
 
 import 'pdfjs-dist/web/pdf_viewer.css';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { ChevronDown, ChevronUp, Download, List, LayoutGrid, Minus, Plus, Printer, RotateCw, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, History, List, LayoutGrid, Minus, Plus, Printer, RotateCw, Search, X } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { EventBus, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { Dialog as D } from 'radix-ui';
@@ -18,6 +19,7 @@ import { Button, Input, Tip } from '../ui';
 import { AnnotationMode, PasswordResponses, englishL10n, loadViewer, openPdf } from './pdfjs';
 import { PdfOutline, PdfThumbnails } from './pdf-sidebar';
 import { printPdf } from './pdf-print';
+import { EditMode, EditTools, HIGHLIGHT_COLORS, PdfVersions, saveEdits } from './pdf-edit';
 
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const PRESETS: Record<string, string> = { 'page-width': 'Fit width', 'page-fit': 'Fit page', auto: 'Auto' };
@@ -36,12 +38,20 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
   const viewerEl = useRef<HTMLDivElement>(null);
   const tools = useRef<Tools | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
+  const pendingFind = useRef(initialFind);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageText, setPageText] = useState('1');
   const [scale, setScale] = useState({ value: 'page-width', pct: 100 });
-  const [side, setSide] = useState<'thumbs' | 'outline' | null>('thumbs');
+  const [side, setSide] = useState<'thumbs' | 'outline' | 'versions' | null>('thumbs');
+  const [mode, setMode] = useState<EditMode>(EditMode.None);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [askClose, setAskClose] = useState(false);
+  const [size, setSize] = useState(asset.size);
+  /** Bumped to load the bytes again (after a version is restored or saved). */
+  const [reload, setReload] = useState(0);
   const [find, setFind] = useState({ open: false, query: '', caseSensitive: false, entireWord: false });
   const [matches, setMatches] = useState<{ current: number; total: number; notFound: boolean }>({ current: 0, total: 0, notFound: false });
   const [printing, setPrinting] = useState<number | null>(null);
@@ -64,18 +74,34 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
         const pdf = await task.promise;
         setLocked(null);
         if (!live || !container.current || !viewerEl.current) return;
+        // pdf.js types these hooks as `null`; they are callbacks it calls on every change.
+        const storage = pdf.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void };
+        storage.onSetModified = () => setDirty(true);
+        storage.onResetModified = () => setDirty(false);
         const bus = new EventBus();
         const links = new PDFLinkService({ eventBus: bus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: 'noopener noreferrer nofollow' });
         const findController = new PDFFindController({ eventBus: bus, linkService: links });
         // The l10n stub has the methods pdf.js calls; its type is internal to pdf.js.
-        // Form fields show but cannot be typed in: the app has nowhere to keep what is typed.
-        const viewer = new PDFViewer({ container: container.current, viewer: viewerEl.current, eventBus: bus, linkService: links, findController, l10n: englishL10n as never, annotationMode: AnnotationMode.ENABLE });
+        // Form fields can be typed in; Save writes the values into the PDF (no form scripts run).
+        const viewer = new PDFViewer({
+          container: container.current,
+          viewer: viewerEl.current,
+          eventBus: bus,
+          linkService: links,
+          findController,
+          l10n: englishL10n as never,
+          annotationMode: AnnotationMode.ENABLE_FORMS,
+          annotationEditorHighlightColors: HIGHLIGHT_COLORS,
+        });
         links.setViewer(viewer);
         bus.on('pagesinit', () => {
           viewer.currentScaleValue = 'page-width';
-          if (initialFind) {
-            setFind((f) => ({ ...f, open: true, query: initialFind }));
-            bus.dispatch('find', { source: null, type: '', query: initialFind, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious: false, matchDiacritics: false });
+          // Only on the first load: not again after a save or a restore reloads the file.
+          const words = pendingFind.current;
+          pendingFind.current = undefined;
+          if (words) {
+            setFind((f) => ({ ...f, open: true, query: words }));
+            bus.dispatch('find', { source: null, type: '', query: words, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious: false, matchDiacritics: false });
           }
         });
         bus.on('pagechanging', (e: { pageNumber: number }) => {
@@ -101,9 +127,12 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
       live = false;
       tools.current?.viewer.setDocument(null as never);
       tools.current = null;
+      setDoc(null);
+      setDirty(false);
+      setMode(EditMode.None);
       void task?.destroy();
     };
-  }, [asset.id]);
+  }, [asset.id, reload]);
 
   // Keep "fit width" and "fit page" fitted when the window or the sidebar changes size.
   useEffect(() => {
@@ -161,6 +190,29 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
     setFind((f) => ({ ...f, open: false }));
     tools.current?.bus.dispatch('findbarclose', { source: null });
   };
+  const pickMode = (m: EditMode) => {
+    const v = tools.current?.viewer;
+    if (!v) return;
+    v.annotationEditorMode = { mode: m };
+    setMode(m);
+  };
+  const save = async () => {
+    if (!doc || saving) return false;
+    setSaving(true);
+    try {
+      setSize(await saveEdits(doc, asset.id));
+      setReload((n) => n + 1);
+      toast('Saved. The earlier content is kept as a version.');
+      return true;
+    } catch (e) {
+      toast(`The PDF could not be saved: ${message(e)}`, 'error');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  /** Close, asking first when there are unsaved changes. */
+  const requestClose = () => (dirty ? setAskClose(true) : onClose());
   const print = async () => {
     if (!doc || printing !== null) return;
     setPrinting(0);
@@ -175,7 +227,10 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
 
   const onKey = (e: ReactKeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'f') {
+    if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (dirty) void save();
+    } else if (mod && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       openFind();
     } else if (mod && (e.key === '=' || e.key === '+')) {
@@ -199,7 +254,7 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
   const pages = doc?.numPages ?? 0;
   const zoomLabel = PRESETS[scale.value] ?? `${scale.pct}%`;
   return (
-    <D.Root open onOpenChange={(o) => !o && onClose()}>
+    <D.Root open onOpenChange={(o) => !o && requestClose()}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-40 bg-black/50 animate-in fade-in" />
         <D.Content
@@ -225,8 +280,13 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
                 <List />
               </Button>
             </Tip>
+            <Tip label="Versions">
+              <Button variant={side === 'versions' ? 'subtle' : 'ghost'} size="icon-sm" aria-pressed={side === 'versions'} aria-label="Versions" onClick={() => setSide((s) => (s === 'versions' ? null : 'versions'))}>
+                <History />
+              </Button>
+            </Tip>
             <D.Title className="ml-1 min-w-0 flex-1 truncate font-medium">
-              {asset.name} <span className="font-normal text-faint">· {formatBytes(asset.size)}</span>
+              {asset.name} <span className="font-normal text-faint">· {formatBytes(size)}</span>
             </D.Title>
             <div className="flex items-center gap-1 tabular-nums">
               <Input
@@ -279,6 +339,8 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
               </Button>
             </Tip>
             <div className="mx-1 h-5 w-px bg-border" />
+            <EditTools mode={mode} onMode={pickMode} dirty={dirty} saving={saving} onSave={() => void save()} disabled={!doc} />
+            <div className="mx-1 h-5 w-px bg-border" />
             <Tip label={`Find in the PDF (${modKey} F)`}>
               <Button variant={find.open ? 'subtle' : 'ghost'} size="icon-sm" aria-label="Find in the PDF" onClick={() => (find.open ? closeFind() : openFind())} disabled={!doc}>
                 <Search />
@@ -294,11 +356,9 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
                 <Download />
               </Button>
             </Tip>
-            <D.Close asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Close">
-                <X />
-              </Button>
-            </D.Close>
+            <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={requestClose}>
+              <X />
+            </Button>
           </div>
           {find.open && (
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-[12.5px]" role="search">
@@ -339,9 +399,15 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
             </div>
           )}
           <div className="flex min-h-0 flex-1">
-            {side && doc && (
-              <div className="w-[176px] shrink-0 overflow-y-auto border-r border-border bg-card">
-                {side === 'thumbs' ? <PdfThumbnails doc={doc} current={page} onPick={goTo} /> : <PdfOutline doc={doc} onPick={(dest) => void tools.current?.links.goToDestination(dest)} />}
+            {side && (doc || side === 'versions') && (
+              <div className={cn('shrink-0 overflow-y-auto border-r border-border bg-card', side === 'versions' ? 'w-[208px]' : 'w-[176px]')}>
+                {side === 'versions' ? (
+                  <PdfVersions assetId={asset.id} size={size} stamp={reload} dirty={dirty} onRestored={(n) => (setSize(n), setReload((r) => r + 1))} />
+                ) : !doc ? null : side === 'thumbs' ? (
+                  <PdfThumbnails doc={doc} current={page} onPick={goTo} />
+                ) : (
+                  <PdfOutline doc={doc} onPick={(dest) => void tools.current?.links.goToDestination(dest)} />
+                )}
               </div>
             )}
             {/* pdf.js wants an absolutely placed scroll box with a .pdfViewer inside. */}
@@ -371,6 +437,25 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
                 </form>
               )}
               {error && <div className="absolute inset-0 flex items-center justify-center text-[13px] text-red">{error}</div>}
+              {askClose && (
+                <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/30" role="alertdialog" aria-label="Unsaved changes">
+                  <div className="w-80 rounded-lg border border-border bg-popover p-4 text-[13px] shadow-xl">
+                    <div className="font-medium">Save your changes to this PDF?</div>
+                    <div className="mt-1 text-muted-foreground">Form values and annotations you have not saved are lost if you close.</div>
+                    <div className="mt-3 flex justify-end gap-2">
+                      <Button variant="ghost" size="md" onClick={() => setAskClose(false)}>
+                        Keep editing
+                      </Button>
+                      <Button size="md" onClick={onClose}>
+                        Discard
+                      </Button>
+                      <Button variant="primary" size="md" disabled={saving} onClick={() => void save().then((ok) => ok && onClose())}>
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
               {printing !== null && (
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-popover px-3 py-1.5 text-[12.5px] shadow-lg" aria-live="polite">
                   Preparing to print… {printing} of {pages}

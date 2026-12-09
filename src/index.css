@@ -242,6 +242,13 @@ html[data-motion='reduce'] *::after {
 #pdf-print {
   display: none;
 }
+/* pdf.js sizes each page with its 9px border outside the width (content-box). Tailwind's base makes
+   every box border-box, which shrank the drawn page 18px below its text, form and highlight
+   layers, so find highlights and form fields drifted off the words. */
+.pdfViewer .page {
+  box-sizing: content-box;
+}
+
 @media print {
   body.printing-pdf > *:not(#pdf-print) {
     display: none !important;

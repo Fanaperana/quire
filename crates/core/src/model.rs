@@ -104,12 +104,28 @@ pub struct Asset {
     /// Kept in the encrypted object, like a page's text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// When the current bytes were set (`None` = when the file was added).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_at: Option<String>,
+    /// Earlier contents of the file, newest first (an edited PDF keeps what it replaced).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<AssetVersion>,
     #[serde(default)]
     pub purged: bool,
     #[serde(default)]
     pub rev: u64,
     #[serde(default)]
     pub device: String,
+}
+
+/// One earlier content of an attachment.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AssetVersion {
+    /// Name of the encrypted blob that holds these bytes.
+    pub blob: String,
+    pub size: u64,
+    /// When this content was set.
+    pub at: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

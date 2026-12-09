@@ -736,6 +736,8 @@ pub fn run() {
             asset_bytes,
             asset_cmds::asset_set_text,
             asset_cmds::assets_without_text,
+            asset_cmds::asset_update_bytes,
+            asset_cmds::asset_versions,
             sync_status,
             sync_configure,
             sync_now,
