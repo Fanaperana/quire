@@ -6,12 +6,14 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::model::{Asset, Object, Page, PageKind, PagePatch, PropDef};
 use crate::vault::Vault;
 
 mod audit;
 mod ops;
+mod pages;
+mod rows;
 mod versions;
 mod write;
 #[cfg(test)]
@@ -22,6 +24,9 @@ pub use write::default_schema;
 use ops::*;
 use versions::*;
 use write::*;
+
+/// What a change reports: the id it acted on (for the audit log) and its result.
+type Out = (Option<String>, Value);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -178,116 +183,16 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             save(v, Object::Page(page))?;
             (Some(id.clone()), json!({ "id": id }))
         }
-        Change::UpdatePage { id, patch } => {
-            let mut p = live_page(v, &id)?;
-            // View, favorite and order are not content: they make no version.
-            let content = patch.title.is_some() || patch.icon.is_some() || patch.body.is_some() || patch.props.is_some() || patch.schema.is_some() || patch.tags.is_some();
-            if content {
-                keep_version(v, &p, by)?;
-            }
-            if let Some(t) = patch.title {
-                p.title = t.trim().to_string();
-            }
-            if let Some(i) = patch.icon {
-                p.icon = i.filter(|s| !s.is_empty());
-            }
-            if let Some(b) = patch.body {
-                p.body = b;
-            }
-            if let Some(props) = patch.props {
-                for (k, val) in props {
-                    if val.is_null() {
-                        p.props.remove(&k);
-                    } else {
-                        p.props.insert(k, val);
-                    }
-                }
-            }
-            if let Some(s) = patch.schema {
-                check_schema(&s)?;
-                p.schema = s;
-            }
-            if let Some(view) = patch.view {
-                p.view = view;
-            }
-            if let Some(f) = patch.favorite {
-                p.favorite = f;
-            }
-            if let Some(t) = patch.tags {
-                p.tags = crate::tags::normalize_all(&t)?;
-            }
-            if content {
-                touch_content(v, &mut p);
-            } else {
-                touch(v, &mut p);
-            }
-            save(v, Object::Page(p))?;
-            (Some(id), Value::Null)
-        }
-        Change::MovePage { id, parent, order } => {
-            let mut p = live_page(v, &id)?;
-            if let Some(np) = &parent {
-                live_page(v, np)?;
-                let st = v.state()?;
-                // Refuse a move under itself or one of its own sub-pages.
-                let mut cur = Some(np.clone());
-                while let Some(c) = cur {
-                    if c == id {
-                        return Err(Error::Invalid("a page cannot move inside itself".into()));
-                    }
-                    cur = st.pages.get(&c).and_then(|x| x.parent.clone());
-                }
-            }
-            p.parent = parent;
-            p.order = order;
-            touch(v, &mut p);
-            save(v, Object::Page(p))?;
-            (Some(id), Value::Null)
-        }
+        Change::UpdatePage { id, patch } => pages::update_page(v, by, id, patch)?,
+        Change::MovePage { id, parent, order } => pages::move_page(v, id, parent, order)?,
         Change::DuplicatePage { id } => {
             let src = live_page(v, &id)?;
             let new_id = duplicate(v, &src, src.parent.clone(), true)?;
             (Some(id), json!({ "id": new_id }))
         }
-        Change::TrashPage { id } => {
-            let mut p = live_page(v, &id)?;
-            p.deleted_at = Some(crate::now());
-            p.favorite = false;
-            touch(v, &mut p);
-            save(v, Object::Page(p))?;
-            (Some(id), Value::Null)
-        }
-        Change::RestorePage { id } => {
-            let mut p = page(v, &id)?;
-            if p.purged {
-                return Err(Error::NotFound(format!("page {id}")));
-            }
-            p.deleted_at = None;
-            // A page whose parent is gone comes back at the top level.
-            if let Some(par) = &p.parent
-                && v.state()?.pages.get(par).is_none_or(|x| x.purged)
-            {
-                p.parent = None;
-            }
-            touch(v, &mut p);
-            save(v, Object::Page(p))?;
-            (Some(id), Value::Null)
-        }
-        Change::PurgePage { id } => {
-            let ids = crate::query::subtree(&*v.state()?, &id);
-            if ids.is_empty() {
-                return Err(Error::NotFound(format!("page {id}")));
-            }
-            for pid in &ids {
-                let old = page(v, pid)?;
-                let mut t = Page { id: old.id.clone(), parent: old.parent.clone(), title: String::new(), created_at: old.created_at.clone(), updated_at: String::new(), deleted_at: old.deleted_at.clone(), purged: true, rev: old.rev, device: String::new(), ..Default::default() };
-                touch(v, &mut t);
-                save(v, Object::Page(t))?;
-                purge_assets_of(v, pid)?;
-                v.history.erase(pid)?;
-            }
-            (Some(id), json!({ "purged": ids.len() }))
-        }
+        Change::TrashPage { id } => pages::trash_page(v, id)?,
+        Change::RestorePage { id } => pages::restore_page(v, id)?,
+        Change::PurgePage { id } => pages::purge_page(v, id)?,
         Change::SetTask { page: pid, line, done, text } => {
             let mut p = live_page(v, &pid)?;
             let line = crate::tasks::locate(&p.body, line, text.as_deref())?;
@@ -306,54 +211,8 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             save(v, Object::Page(p))?;
             (Some(pid), Value::Null)
         }
-        Change::UpdateRows { database, rows } => {
-            let db = live_page(v, &database)?;
-            if db.kind != PageKind::Database {
-                return Err(Error::Invalid("that page is not a database".into()));
-            }
-            // Check every row first, so a bad id changes nothing.
-            let mut pages = Vec::new();
-            for id in rows.keys() {
-                let p = live_page(v, id)?;
-                if p.parent.as_deref() != Some(database.as_str()) {
-                    return Err(Error::Invalid(format!("page {id} is not a row of that database")));
-                }
-                pages.push(p);
-            }
-            keep_versions(v, &pages, by, None)?;
-            let mut changed = Vec::new();
-            for mut p in pages {
-                let Some(values) = rows.get(&p.id) else { continue };
-                for (k, val) in values {
-                    if val.is_null() {
-                        p.props.remove(k);
-                    } else {
-                        p.props.insert(k.clone(), val.clone());
-                    }
-                }
-                touch_content(v, &mut p);
-                changed.push(Object::Page(p));
-            }
-            let n = changed.len();
-            save_many(v, changed)?;
-            (Some(database), json!({ "rows": n }))
-        }
-        Change::ImportRows { database, rows } => {
-            let db = live_page(v, &database)?;
-            if db.kind != PageKind::Database {
-                return Err(Error::Invalid("that page is not a database".into()));
-            }
-            let mut order = next_order(v, Some(&database))?;
-            let now = crate::now();
-            let n = rows.len();
-            let mut pages = Vec::with_capacity(n);
-            for r in rows {
-                pages.push(Object::Page(Page { id: crate::new_id(), parent: Some(database.clone()), title: r.title.trim().to_string(), props: r.props.into_iter().filter(|(_, val)| !val.is_null()).collect(), order, created_at: now.clone(), updated_at: now.clone(), rev: 1, device: v.device().to_string(), ..Default::default() }));
-                order += 1.0;
-            }
-            save_many(v, pages)?;
-            (Some(database), json!({ "rows": n }))
-        }
+        Change::UpdateRows { database, rows } => rows::update_rows(v, by, database, rows)?,
+        Change::ImportRows { database, rows } => rows::import_rows(v, database, rows)?,
         Change::RenameTag { from, to } => {
             let from = crate::tags::normalize(&from)?;
             let to = crate::tags::normalize(&to)?;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::error::Error;
 use crate::vault::test_vault;
 
 /// Regression: saves ran unlocked, so parallel writers failed on a shared temp file and

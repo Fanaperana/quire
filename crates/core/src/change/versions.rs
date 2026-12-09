@@ -1,7 +1,7 @@
 //! Version history around changes: when to save a version, and restores.
 
 use crate::error::{Error, Result};
-use crate::model::{Object, Page, PageKind};
+use crate::model::{Object, Page};
 use crate::vault::Vault;
 
 use super::write::*;
@@ -74,10 +74,7 @@ pub(super) fn restore_database(v: &Vault, database: &str, at: &str) -> Result<us
     if t > crate::now_dt().unix_timestamp() {
         return Err(Error::Invalid("that time is in the future".into()));
     }
-    let db = live_page(v, database)?;
-    if db.kind != PageKind::Database {
-        return Err(Error::Invalid("that page is not a database".into()));
-    }
+    let db = live_database(v, database)?;
     let after = |s: &str| crate::epoch(s).is_some_and(|x| x > t);
     let mut pages = vec![db];
     pages.extend(v.state()?.pages.values().filter(|p| p.parent.as_deref() == Some(database) && !p.purged).cloned());

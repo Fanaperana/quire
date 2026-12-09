@@ -1,7 +1,7 @@
 //! The small steps every change uses: look up, stamp, check and save objects.
 
 use crate::error::{Error, Result};
-use crate::model::{Object, Page, PropDef};
+use crate::model::{Object, Page, PageKind, PropDef};
 use crate::vault::Vault;
 
 /// `touch` for a change of content: version history goes by this time.
@@ -69,6 +69,15 @@ pub(super) fn live_page(v: &Vault, id: &str) -> Result<Page> {
     let p = page(v, id)?;
     if p.purged {
         return Err(Error::NotFound(format!("page {id}")));
+    }
+    Ok(p)
+}
+
+/// A live page that is a database.
+pub(super) fn live_database(v: &Vault, id: &str) -> Result<Page> {
+    let p = live_page(v, id)?;
+    if p.kind != PageKind::Database {
+        return Err(Error::Invalid("that page is not a database".into()));
     }
     Ok(p)
 }
