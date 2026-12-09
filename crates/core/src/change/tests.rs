@@ -164,3 +164,115 @@ fn database_gets_default_columns_and_checks_schema() {
     bad[1].id = "status".into();
     assert!(apply(&v, Change::UpdatePage { id, patch: PagePatch { schema: Some(bad), ..Default::default() } }).is_err());
 }
+
+mod restore {
+    use super::*;
+    use crate::history::SESSION_GAP;
+    use crate::test_clock::advance;
+
+    fn db(v: &Vault, title: &str) -> String {
+        apply(v, Change::CreatePage { parent: None, kind: PageKind::Database, title: title.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn mv(v: &Vault, id: &str, parent: Option<&str>) {
+        apply(v, Change::MovePage { id: id.into(), parent: parent.map(String::from), order: 1.0 }).unwrap();
+    }
+
+    fn at_mark() -> String {
+        advance(SESSION_GAP + 1);
+        let t = crate::now();
+        advance(60);
+        t
+    }
+
+    /// Regression: a database restore ignored rows that moved in or out after the time.
+    #[test]
+    fn restore_database_undoes_moves() {
+        let (_d, v) = test_vault();
+        let (tasks, archive) = (db(&v, "Tasks"), db(&v, "Archive"));
+        let stays = create(&v, Some(&tasks), "Stays");
+        let leaves = create(&v, Some(&tasks), "Leaves");
+        let joins = create(&v, Some(&archive), "Joins");
+        let t = at_mark();
+        mv(&v, &leaves, Some(&archive));
+        mv(&v, &joins, Some(&tasks));
+
+        apply(&v, Change::RestoreDatabase { database: tasks.clone(), at: t }).unwrap();
+        let st = v.state().unwrap();
+        assert_eq!(st.pages[&stays].parent.as_deref(), Some(tasks.as_str()));
+        assert_eq!(st.pages[&leaves].parent.as_deref(), Some(tasks.as_str()), "a row that left comes back");
+        assert_eq!(st.pages[&joins].parent.as_deref(), Some(archive.as_str()), "a row that joined goes back where it came from");
+        drop(st);
+        // The restore's own moves are recorded, so the Archive can be restored the same way.
+        let moves = v.history.index(&archive).unwrap().moves;
+        assert_eq!(moves.len(), 4, "{moves:?}");
+    }
+
+    /// Regression: a row that was in the trash at the time, and restored later, stayed out.
+    #[test]
+    fn restore_database_re_trashes_rows_restored_later() {
+        let (_d, v) = test_vault();
+        let tasks = db(&v, "Tasks");
+        let row = create(&v, Some(&tasks), "Old idea");
+        apply(&v, Change::TrashPage { id: row.clone() }).unwrap();
+        let trashed_at = v.state().unwrap().pages[&row].deleted_at.clone();
+        let t = at_mark();
+        apply(&v, Change::RestorePage { id: row.clone() }).unwrap();
+        // Trashed again and restored again, after t: the stay that covers t still counts.
+        apply(&v, Change::TrashPage { id: row.clone() }).unwrap();
+        advance(5);
+        apply(&v, Change::RestorePage { id: row.clone() }).unwrap();
+
+        apply(&v, Change::RestoreDatabase { database: tasks.clone(), at: t }).unwrap();
+        assert_eq!(v.state().unwrap().pages[&row].deleted_at, trashed_at, "back in the trash, with its first trash time");
+        assert_eq!(v.history.index(&row).unwrap().trash.len(), 2);
+    }
+
+    /// A row trashed after the time still comes back, and a moved row in the trash is not lost.
+    #[test]
+    fn restore_database_untrashes_and_moves_together() {
+        let (_d, v) = test_vault();
+        let (tasks, other) = (db(&v, "Tasks"), db(&v, "Other"));
+        let row = create(&v, Some(&tasks), "Row");
+        let t = at_mark();
+        mv(&v, &row, Some(&other));
+        apply(&v, Change::TrashPage { id: row.clone() }).unwrap();
+
+        apply(&v, Change::RestoreDatabase { database: tasks.clone(), at: t }).unwrap();
+        let st = v.state().unwrap();
+        assert_eq!(st.pages[&row].parent.as_deref(), Some(tasks.as_str()));
+        assert!(st.pages[&row].deleted_at.is_none());
+    }
+
+    /// The move and trash records hold ids and times only.
+    #[test]
+    fn move_records_hold_no_plaintext() {
+        let (d, v) = test_vault();
+        let tasks = db(&v, "Tasks");
+        let row = create(&v, None, "Secret row title");
+        mv(&v, &row, Some(&tasks));
+        let mut found = false;
+        for e in walkdir(&d.path().join("v").join(crate::history::DIR)) {
+            found = true;
+            let bytes = std::fs::read(e).unwrap();
+            assert!(!bytes.windows(6).any(|w| w == b"Secret"));
+            assert!(!bytes.windows(row.len()).any(|w| w == row.as_bytes()), "ids are inside the encryption too");
+        }
+        assert!(found);
+    }
+
+    fn walkdir(p: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                out.extend(walkdir(&e.path()));
+            } else {
+                out.push(e.path());
+            }
+        }
+        out
+    }
+}

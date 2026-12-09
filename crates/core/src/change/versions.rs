@@ -1,7 +1,10 @@
 //! Version history around changes: when to save a version, and restores.
 
 use crate::error::{Error, Result};
-use crate::model::{Object, Page};
+use std::collections::HashMap;
+
+use crate::history::{Move, Span};
+use crate::model::{Object, Page, PageKind};
 use crate::vault::Vault;
 
 use super::write::*;
@@ -68,6 +71,31 @@ pub(super) fn version_at(v: &Vault, page: &str, t: i64) -> Result<Option<u32>> {
     Ok(idx.versions.iter().filter_map(|m| crate::epoch(&m.at).filter(|a| *a <= t).map(|a| (a, m.id))).max().map(|(_, id)| id))
 }
 
+/// Record a move of `page` from parent `from` to `to` on each side that is a database, so a
+/// database restore can undo it.
+pub(super) fn note_move(v: &Vault, page: &str, from: Option<&str>, to: Option<&str>) -> Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    let is_db = |id: Option<&str>| -> Result<Option<String>> { Ok(id.filter(|id| v.state().is_ok_and(|st| st.pages.get(*id).is_some_and(|p| p.kind == PageKind::Database))).map(String::from)) };
+    let sides = [(is_db(from)?, false, to), (is_db(to)?, true, from)];
+    let at = crate::now();
+    for (db, joined, other) in sides {
+        let Some(db) = db else { continue };
+        let plan = v.history.record(&db, |idx| idx.moves.push(Move { at: at.clone(), page: page.into(), joined, other: other.map(String::from) }))?;
+        plan.write()?;
+        v.history.commit(plan)?;
+    }
+    Ok(())
+}
+
+/// Record that `page`, in the trash since `since`, came back now.
+pub(super) fn note_untrash(v: &Vault, page: &str, since: &str) -> Result<()> {
+    let plan = v.history.record(page, |idx| idx.trash.push(Span { from: since.into(), to: crate::now() }))?;
+    plan.write()?;
+    v.history.commit(plan)
+}
+
 /// See `Change::RestoreDatabase`. Returns how many rows changed.
 pub(super) fn restore_database(v: &Vault, database: &str, at: &str) -> Result<usize> {
     let t = crate::epoch(at).ok_or_else(|| Error::Invalid(format!("{at} is not a time")))?;
@@ -76,39 +104,87 @@ pub(super) fn restore_database(v: &Vault, database: &str, at: &str) -> Result<us
     }
     let db = live_database(v, database)?;
     let after = |s: &str| crate::epoch(s).is_some_and(|x| x > t);
+    // Where each moved row was at t: the first move after t says it (left = it was a row then).
+    let moves = v.history.index(database)?.moves;
+    let mut first_move: HashMap<String, Move> = HashMap::new();
+    for m in moves.into_iter().filter(|m| after(&m.at)) {
+        first_move.entry(m.page.clone()).or_insert(m);
+    }
     let mut pages = vec![db];
-    pages.extend(v.state()?.pages.values().filter(|p| p.parent.as_deref() == Some(database) && !p.purged).cloned());
+    {
+        let st = v.state()?;
+        let left = first_move.values().filter(|m| !m.joined).filter_map(|m| st.pages.get(&m.page)).filter(|p| p.parent.as_deref() != Some(database));
+        pages.extend(st.pages.values().filter(|p| p.parent.as_deref() == Some(database)).chain(left).filter(|p| !p.purged).cloned());
+    }
     let mut n = 0;
     for mut p in pages {
-        let is_db = p.id == database;
-        if !is_db && after(&p.created_at) {
-            // Made after that time: to the trash (restorable from there).
-            if p.deleted_at.is_none() {
-                p.deleted_at = Some(crate::now());
+        if p.id == database {
+            if after(crate::history::content_time(&p))
+                && let Some(ver) = version_at(v, &p.id, t)?
+            {
+                let snap = v.history.snapshot(&p.id, ver)?;
+                restore_to(v, &mut p, &snap, ver)?;
+            }
+            continue;
+        }
+        let row_now = p.parent.as_deref() == Some(database);
+        let row_then = first_move.get(&p.id).map_or(row_now, |m| !m.joined);
+        if !row_then || after(&p.created_at) {
+            if after(&p.created_at) {
+                // Made after that time: to the trash (restorable from there).
+                if p.deleted_at.is_none() {
+                    p.deleted_at = Some(crate::now());
+                    touch(v, &mut p);
+                    save(v, Object::Page(p))?;
+                    n += 1;
+                }
+            } else {
+                // Moved in after that time: back to where it came from (the top level if that is gone).
+                let from = first_move.get(&p.id).and_then(|m| m.other.clone()).filter(|id| v.state().is_ok_and(|st| st.pages.get(id).is_some_and(|x| !x.purged)));
+                p.parent = from.clone();
                 touch(v, &mut p);
-                save(v, Object::Page(p))?;
+                save(v, Object::Page(p.clone()))?;
+                note_move(v, &p.id, Some(database), from.as_deref())?;
                 n += 1;
             }
             continue;
         }
-        let mut changed = false;
-        if p.deleted_at.as_deref().is_some_and(after) {
-            p.deleted_at = None;
-            changed = true;
+        let moved_from = (!row_now).then(|| p.parent.clone());
+        if moved_from.is_some() {
+            p.parent = Some(database.into());
+        }
+        // In the trash at t: trashed by then and not back yet, or in a stay that ended after t.
+        let trashed_then = match p.deleted_at.as_deref() {
+            Some(d) if !after(d) => Some(d.to_string()),
+            _ => v.history.index(&p.id)?.trash.into_iter().find(|s| !after(&s.from) && after(&s.to)).map(|s| s.from),
+        };
+        let untrashed = match (&p.deleted_at, &trashed_then) {
+            (Some(d), None) => Some(d.clone()),
+            _ => None,
+        };
+        let changed = moved_from.is_some() || p.deleted_at != trashed_then;
+        p.deleted_at = trashed_then;
+        if p.deleted_at.is_some() {
+            p.favorite = false;
         }
         // Content time, not `updated_at`: a trash or a star after t did not change the content.
+        let id = p.id.clone();
         if after(crate::history::content_time(&p))
             && let Some(ver) = version_at(v, &p.id, t)?
         {
             let snap = v.history.snapshot(&p.id, ver)?;
             restore_to(v, &mut p, &snap, ver)?;
-            n += usize::from(!is_db);
-            continue;
-        }
-        if changed {
+            n += 1;
+        } else if changed {
             touch(v, &mut p);
             save(v, Object::Page(p))?;
             n += 1;
+        }
+        if let Some(from) = moved_from {
+            note_move(v, &id, from.as_deref(), Some(database))?;
+        }
+        if let Some(since) = untrashed {
+            note_untrash(v, &id, &since)?;
         }
     }
     Ok(n)

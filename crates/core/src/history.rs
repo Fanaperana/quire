@@ -14,6 +14,10 @@
 //! - `history/<hh>/<index>`: the list of versions of one page, with their parents.
 //! - `history/<hh>/<snapshot>`: one file per version.
 //!
+//! The index also records where rows went: moves into and out of a database (on the database)
+//! and stays in the trash that ended in a restore (on the page). A database restore reads them;
+//! they are not versions and are not thinned (only the newest [`MAX_EVENTS`] stay).
+//!
 //! History stays on this device (it is not synced yet). Deleting a page for good deletes it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -34,6 +38,8 @@ pub const SESSION_GAP: i64 = 5 * 60;
 pub const SESSION_MAX: i64 = 30 * 60;
 /// The most versions one page keeps; the oldest thinned ones go first.
 pub const MAX_VERSIONS: usize = 400;
+/// The most move or trash records one page keeps; the oldest go first.
+pub const MAX_EVENTS: usize = 2_000;
 
 /// Why a version was saved.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -69,6 +75,29 @@ pub struct Index {
     pub head: Option<u32>,
     pub next: u32,
     pub versions: Vec<Meta>,
+    /// Pages that moved into or out of this page (a database), oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<Move>,
+    /// Stays of this page in the trash that ended in a restore, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trash: Vec<Span>,
+}
+
+/// A page that moved into (`joined`) or out of a database at `at`. `other` is the parent on the
+/// other side of the move (`None` = top level).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Move {
+    pub at: String,
+    pub page: String,
+    pub joined: bool,
+    pub other: Option<String>,
+}
+
+/// A time span, `from` to `to` (RFC 3339).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Span {
+    pub from: String,
+    pub to: String,
 }
 
 /// The content of a page at one version.
@@ -281,6 +310,18 @@ impl HistoryStore {
             return Err(Error::NotFound(format!("version {head}")));
         }
         idx.head = Some(head);
+        let (n, p) = self.index_file(page);
+        Ok(Planned { snaps: vec![], index: self.seal(&n, p, &idx)?, idx, dropped: vec![] })
+    }
+
+    /// Change a page's move or trash records; write the result, then `commit` it.
+    pub fn record(&self, page: &str, f: impl FnOnce(&mut Index)) -> Result<Planned> {
+        let mut idx = self.index(page)?;
+        f(&mut idx);
+        let extra = idx.moves.len().saturating_sub(MAX_EVENTS);
+        idx.moves.drain(..extra);
+        let extra = idx.trash.len().saturating_sub(MAX_EVENTS);
+        idx.trash.drain(..extra);
         let (n, p) = self.index_file(page);
         Ok(Planned { snaps: vec![], index: self.seal(&n, p, &idx)?, idx, dropped: vec![] })
     }
@@ -646,7 +687,7 @@ mod tests {
         versions.push(m(7, Some(6), 3_600));
         versions.push(m(8, Some(3), 1_800)); // a branch from version 3
         versions.push(m(9, Some(7), 60));
-        let mut idx = Index { page: "p".into(), head: Some(9), next: 10, versions };
+        let mut idx = Index { page: "p".into(), head: Some(9), next: 10, versions, ..Default::default() };
         let dropped = prune(&mut idx, now);
         // Old chain: 3 starts a branch and stays; of the rest one per day stays (6, the newest).
         assert_eq!(dropped, vec![1, 2, 4, 5]);

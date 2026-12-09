@@ -72,10 +72,11 @@ pub(super) fn move_page(v: &Vault, id: String, parent: Option<String>, order: f6
             cur = st.pages.get(&c).and_then(|x| x.parent.clone());
         }
     }
-    p.parent = parent;
+    let from = std::mem::replace(&mut p.parent, parent.clone());
     p.order = order;
     touch(v, &mut p);
     save(v, Object::Page(p))?;
+    note_move(v, &id, from.as_deref(), parent.as_deref())?;
     Ok((Some(id), Value::Null))
 }
 
@@ -93,7 +94,7 @@ pub(super) fn restore_page(v: &Vault, id: String) -> Result<Out> {
     if p.purged {
         return Err(Error::NotFound(format!("page {id}")));
     }
-    p.deleted_at = None;
+    let since = p.deleted_at.take();
     // A page whose parent is gone comes back at the top level.
     if let Some(par) = &p.parent
         && v.state()?.pages.get(par).is_none_or(|x| x.purged)
@@ -102,6 +103,9 @@ pub(super) fn restore_page(v: &Vault, id: String) -> Result<Out> {
     }
     touch(v, &mut p);
     save(v, Object::Page(p))?;
+    if let Some(since) = since {
+        note_untrash(v, &id, &since)?;
+    }
     Ok((Some(id), Value::Null))
 }
 
