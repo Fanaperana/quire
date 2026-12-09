@@ -125,7 +125,16 @@ edit its source.
 Paste or drop a file into a page, or use `/` → **Attach file…**. Images show inline; other files
 show as a link. Files are encrypted into the vault and shown to the window from memory; they are
 never written to disk unencrypted. The end of a page lists its **Attachments**; click one to view
-it or to **Save a copy…** outside the vault.
+it. Right-click a file, or use its `⋯` button, to **Save a decrypted copy**, **Copy link for a
+page** (paste it on any page to show the file there) or **Remove** it to the trash. A file that no
+page shows is marked **Not used**.
+
+### The Files screen
+
+**Files** in the sidebar lists every file in the vault: its name, its page, when it was added and
+its size. Type to filter by file or page name; choose **Images**, **PDFs** or **Other**; and
+**Not used** shows only the files that no page shows. Click a column name to sort. Click a file to
+open it, or its page name to go to the page. Files whose page is in the trash are not listed.
 
 ### PDFs
 
@@ -188,6 +197,10 @@ it.
 
 ## Trash
 
-Pages you delete go to the **Trash** (bin icon at the bottom of the sidebar). There you can
-**Restore** a page or **Delete for good**. Deleting for good removes the encrypted files from the
-vault folder.
+Pages and files you delete go to the **Trash** (bin icon at the bottom of the sidebar). There you
+can **Restore** them or **Delete for good**. Deleting for good removes the encrypted files from the
+vault folder. A file whose page is also in the trash shows again when you restore the page.
+
+Every delete or remove button asks first, so a misclick never deletes anything. This includes
+moving a page or a row to the trash, deleting a column, a select option or a table row, and removing
+a tag from a page.

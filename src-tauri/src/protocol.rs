@@ -31,7 +31,7 @@ pub fn handle<R: tauri::Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<
         };
         let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
         let found = match parts.as_slice() {
-            ["asset", id] => v.state().ok().and_then(|s| s.assets.get(*id).filter(|a| !a.purged).map(|a| (a.blob.clone(), a.mime.clone()))),
+            ["asset", id] => v.state().ok().and_then(|s| s.assets.get(*id).filter(|a| !a.purged && a.deleted_at.is_none()).map(|a| (a.blob.clone(), a.mime.clone()))),
             _ => None,
         };
         let Some((blob, mime)) = found else {

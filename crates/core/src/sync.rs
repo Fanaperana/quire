@@ -454,13 +454,23 @@ fn merge(v: &Vault, remote: &dyn Remote, path: &str, report: &mut Report) -> Res
     if let (Object::Asset(w), Object::Asset(l)) = (winner, loser)
         && !w.purged
         && !l.purged
-        && let Some(merged) = merge_assets(w, l, v.device())
     {
-        v.objects.put(&Object::Asset(merged.clone()))?;
-        v.state_mut()?.insert(Object::Asset(merged));
-        report.conflicts += 1;
-        // The merged object is now the local file: send it up.
-        return Ok(Merge::KeepLocal);
+        let mut merged = merge_assets(w, l, v.device());
+        if merged.is_some() {
+            report.conflicts += 1;
+        }
+        // In the trash on either side: it stays there. An edit elsewhere (text read, a save)
+        // must not undo a removal; a restore is one click.
+        if w.deleted_at.is_none() && l.deleted_at.is_some() {
+            let m = merged.get_or_insert_with(|| Asset { rev: w.rev.max(l.rev) + 1, device: v.device().to_string(), ..w.clone() });
+            m.deleted_at = l.deleted_at.clone();
+        }
+        if let Some(merged) = merged {
+            v.objects.put(&Object::Asset(merged.clone()))?;
+            v.state_mut()?.insert(Object::Asset(merged));
+            // The merged object is now the local file: send it up.
+            return Ok(Merge::KeepLocal);
+        }
     }
     Ok(if remote_wins { Merge::TakeRemote } else { Merge::KeepLocal })
 }
@@ -572,6 +582,33 @@ mod tests {
             let mut contents: Vec<Vec<u8>> = std::iter::once(&asset.blob).chain(asset.versions.iter().map(|x| &x.blob)).map(|blob| v.blobs.get(blob).unwrap().to_vec()).collect();
             contents.sort();
             assert_eq!(contents, [b"blank".to_vec(), b"filled on A".to_vec(), b"filled on B".to_vec()]);
+        }
+    }
+
+    #[test]
+    fn a_trash_on_one_device_is_not_undone_by_an_edit_on_another() {
+        let (_d1, a) = test_vault();
+        let remote_dir = tempfile::tempdir().unwrap();
+        let cfg = RemoteConfig::Folder { path: remote_dir.path().display().to_string() };
+        let p = mk(&a, "Forms", "");
+        let id = apply(&a, Change::AddAsset { name: "f.pdf".into(), mime: "application/pdf".into(), page: Some(p), bytes: b"blank".to_vec() }).unwrap()["id"].as_str().unwrap().to_string();
+        sync(&a, &cfg).unwrap();
+        let d2 = tempfile::tempdir().unwrap();
+        let bdir = d2.path().join("b");
+        clone_into(&FolderRemote { root: remote_dir.path().into() }, &bdir).unwrap();
+        let b = Vault::unlock(&bdir, "test passphrase", false).unwrap();
+
+        apply(&a, Change::TrashAsset { asset: id.clone() }).unwrap();
+        // Two edits on B (the window reading the PDF's text): B's copy has the higher rev and wins.
+        apply(&b, Change::SetAssetText { asset: id.clone(), text: "first".into(), blob: None }).unwrap();
+        apply(&b, Change::SetAssetText { asset: id.clone(), text: "second".into(), blob: None }).unwrap();
+        sync(&a, &cfg).unwrap();
+        sync(&b, &cfg).unwrap();
+        sync(&a, &cfg).unwrap();
+        for v in [&a, &b] {
+            let asset = v.state().unwrap().assets[&id].clone();
+            assert!(asset.deleted_at.is_some(), "the file stays in the trash");
+            assert_eq!(asset.text.as_deref(), Some("second"), "and keeps the newer edit");
         }
     }
 

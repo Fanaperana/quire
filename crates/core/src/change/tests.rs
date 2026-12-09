@@ -439,3 +439,70 @@ mod restore_review {
         assert_eq!(p.parent.as_deref(), Some(notes.as_str()));
     }
 }
+
+mod asset_trash {
+    use super::*;
+
+    fn add(v: &Vault, page: &str, name: &str, bytes: &[u8]) -> String {
+        apply(v, Change::AddAsset { name: name.into(), mime: "image/png".into(), page: Some(page.into()), bytes: bytes.to_vec() }).unwrap()["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_trashed_attachment_keeps_its_bytes_and_comes_back() {
+        let (_d, v) = test_vault();
+        let page = create(&v, None, "Groceries");
+        let id = add(&v, &page, "scan.png", b"scan bytes");
+        apply(&v, Change::TrashAsset { asset: id.clone() }).unwrap();
+        let a = v.state().unwrap().assets[&id].clone();
+        assert!(a.deleted_at.is_some());
+        assert_eq!(v.blobs.get(&a.blob).unwrap().as_slice(), b"scan bytes", "the trash keeps the bytes");
+        assert_eq!(recent_audit(&v, 1).unwrap()[0].op, "asset.trash");
+        // Trashing twice changes nothing.
+        let rev = a.rev;
+        apply(&v, Change::TrashAsset { asset: id.clone() }).unwrap();
+        assert_eq!(v.state().unwrap().assets[&id].rev, rev);
+
+        apply(&v, Change::RestoreAsset { asset: id.clone() }).unwrap();
+        let a = v.state().unwrap().assets[&id].clone();
+        assert!(a.deleted_at.is_none());
+        assert_eq!(a.name, "scan.png");
+        assert_eq!(recent_audit(&v, 1).unwrap()[0].op, "asset.restore");
+    }
+
+    #[test]
+    fn only_a_trashed_attachment_can_be_erased_and_a_shared_blob_stays() {
+        let (_d, v) = test_vault();
+        let page = create(&v, None, "Groceries");
+        let id = add(&v, &page, "scan.png", b"same bytes");
+        let twin = add(&v, &page, "copy.png", b"same bytes");
+        assert!(matches!(apply(&v, Change::PurgeAsset { asset: id.clone() }), Err(Error::Invalid(_))), "a live attachment is not erased");
+        assert!(!v.state().unwrap().assets[&id].purged);
+
+        let blob = v.state().unwrap().assets[&id].blob.clone();
+        apply(&v, Change::TrashAsset { asset: id.clone() }).unwrap();
+        apply(&v, Change::PurgeAsset { asset: id.clone() }).unwrap();
+        let a = v.state().unwrap().assets[&id].clone();
+        assert!(a.purged);
+        assert!(a.name.is_empty() && a.deleted_at.is_none(), "the stub keeps no name");
+        assert_eq!(recent_audit(&v, 1).unwrap()[0].op, "asset.purge");
+        assert!(v.blobs.get(&blob).is_ok(), "the twin still holds the same bytes");
+        assert!(matches!(apply(&v, Change::RestoreAsset { asset: id.clone() }), Err(Error::NotFound(_))), "an erased attachment cannot come back");
+
+        apply(&v, Change::TrashAsset { asset: twin.clone() }).unwrap();
+        apply(&v, Change::PurgeAsset { asset: twin }).unwrap();
+        assert!(v.blobs.get(&blob).is_err(), "no attachment holds the bytes now");
+    }
+
+    #[test]
+    fn purging_a_page_erases_its_trashed_attachments_too() {
+        let (_d, v) = test_vault();
+        let page = create(&v, None, "Groceries");
+        let id = add(&v, &page, "scan.png", b"scan bytes");
+        let blob = v.state().unwrap().assets[&id].blob.clone();
+        apply(&v, Change::TrashAsset { asset: id.clone() }).unwrap();
+        apply(&v, Change::TrashPage { id: page.clone() }).unwrap();
+        apply(&v, Change::PurgePage { id: page }).unwrap();
+        assert!(v.state().unwrap().assets[&id].purged);
+        assert!(v.blobs.get(&blob).is_err());
+    }
+}

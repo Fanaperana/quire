@@ -353,7 +353,7 @@ struct File<'a> {
 /// Attachments that hold text, by page.
 fn files_by_page(st: &State) -> HashMap<&str, Vec<File<'_>>> {
     let mut out: HashMap<&str, Vec<File>> = HashMap::new();
-    for a in st.assets.values().filter(|a| !a.purged) {
+    for a in st.assets.values().filter(|a| !a.purged && a.deleted_at.is_none()) {
         if let (Some(page), Some(text)) = (a.page.as_deref(), a.text.as_deref().filter(|t| !t.is_empty())) {
             out.entry(page).or_default().push(File { asset: a, text: text.to_lowercase() });
         }
@@ -712,6 +712,11 @@ mod tests {
         assert!(run(&st, "forms -identification", 10).pages.is_empty());
         // A char whose lowercase is longer (İ) does not shift the snippet off the match.
         assert_eq!(file_snippet("İİİİ taxpayer number", "taxpayer"), "İİİİ taxpayer number");
+        drop(st);
+        // A file in the trash is not searched.
+        apply(&v, Change::TrashAsset { asset: w9 }).unwrap();
+        let st = v.state().unwrap();
+        assert!(run(&st, "is:file taxpayer", 10).pages.is_empty());
     }
 
     #[test]

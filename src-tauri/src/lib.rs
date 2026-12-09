@@ -364,50 +364,13 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-#[derive(Serialize)]
-struct AssetInfo {
-    id: String,
-    name: String,
-    mime: String,
-    size: u64,
-    page: Option<String>,
-    created_at: String,
-    /// The file's text was read for search (the text itself stays in the core).
-    has_text: bool,
-    /// The encrypted blob that holds the current bytes (a keyed hash, not secret).
-    blob: String,
-}
-
-#[tauri::command]
-fn assets_list(st: State<AppState>, page: Option<String>) -> Res<Vec<AssetInfo>> {
-    let v = st.vault()?;
-    let s = v.state().map_err(e)?;
-    let mut out: Vec<AssetInfo> = s
-        .assets
-        .values()
-        .filter(|a| !a.purged && (page.is_none() || a.page == page))
-        .map(|a| AssetInfo {
-            id: a.id.clone(),
-            name: a.name.clone(),
-            mime: a.mime.clone(),
-            size: a.size,
-            page: a.page.clone(),
-            created_at: a.created_at.clone(),
-            has_text: a.text.is_some(),
-            blob: a.blob.clone(),
-        })
-        .collect();
-    out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    Ok(out)
-}
-
 /// An attachment's decrypted bytes for the window (the PDF viewer reads them this way; a
 /// `fetch` of quire:// would be cross-origin). Memory only, as raw bytes over IPC.
 #[tauri::command]
 async fn asset_bytes(st: State<'_, AppState>, id: String) -> Res<tauri::ipc::Response> {
     let v = st.vault()?;
     let bytes = blocking(move || {
-        let blob = v.state()?.assets.get(&id).filter(|a| !a.purged).map(|a| a.blob.clone()).ok_or_else(|| quire_core::Error::NotFound("attachment".into()))?;
+        let blob = v.state()?.assets.get(&id).filter(|a| !a.purged && a.deleted_at.is_none()).map(|a| a.blob.clone()).ok_or_else(|| quire_core::Error::NotFound("attachment".into()))?;
         Ok(v.blobs.get(&blob)?.to_vec())
     })
     .await?;
@@ -419,7 +382,7 @@ async fn asset_bytes(st: State<'_, AppState>, id: String) -> Res<tauri::ipc::Res
 async fn asset_save(st: State<'_, AppState>, id: String, path: String) -> Res<()> {
     let v = st.vault()?;
     blocking(move || {
-        let blob = v.state()?.assets.get(&id).filter(|a| !a.purged).map(|a| a.blob.clone()).ok_or_else(|| quire_core::Error::NotFound("attachment".into()))?;
+        let blob = v.state()?.assets.get(&id).filter(|a| !a.purged && a.deleted_at.is_none()).map(|a| a.blob.clone()).ok_or_else(|| quire_core::Error::NotFound("attachment".into()))?;
         let bytes = v.blobs.get(&blob)?;
         std::fs::write(&path, &bytes[..])?;
         change::audit(&v, "asset.export", Some(&id))
@@ -742,7 +705,8 @@ pub fn run() {
             examples_seed,
             assets_add_paths,
             asset_add_bytes,
-            assets_list,
+            asset_cmds::assets_list,
+            asset_cmds::files_list,
             asset_save,
             asset_bytes,
             asset_cmds::asset_set_text,

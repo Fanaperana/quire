@@ -181,7 +181,15 @@ export interface AssetInfo {
   mime: string;
   size: number;
   page: string | null;
+  /** The title of that page (null without a page). */
+  page_title: string | null;
+  /** That page is in the trash: the file shows again once the page is restored. */
+  page_in_trash: boolean;
   created_at: string;
+  /** When it was moved to the trash. */
+  deleted_at: string | null;
+  /** The visible pages that link to it (an image shown or a file link). */
+  used_on: string[];
   /** The file's text was read for search. */
   has_text: boolean;
   /** Names the current bytes; text read from them is stored against it. */
@@ -263,6 +271,9 @@ export type Change =
   | { op: 'restore_version'; page: string; version: number }
   | { op: 'restore_database'; database: string; at: string }
   | { op: 'restore_asset_version'; asset: string; blob: string }
+  | { op: 'trash_asset'; asset: string }
+  | { op: 'restore_asset'; asset: string }
+  | { op: 'purge_asset'; asset: string }
   | { op: 'set_task'; page: string; line: number; done: boolean; text?: string }
   | { op: 'set_task_due'; page: string; line: number; due: string | null; text?: string }
   | { op: 'update_rows'; database: string; rows: Record<string, Record<string, PropValue>> }
@@ -311,6 +322,8 @@ export const api = {
       headers: { 'x-name': encodeURIComponent(file.name || 'pasted'), 'x-mime': file.type, 'x-page': page },
     }),
   assets: (page: string | null) => invoke<AssetInfo[]>('assets_list', { page }),
+  /** Every file (Files screen), or with `trashed` the files in the trash. */
+  files: (trashed: boolean) => invoke<AssetInfo[]>('files_list', { trashed }),
   saveAsset: (id: string, path: string) => invoke<void>('asset_save', { id, path }),
   /** Decrypted bytes of an attachment, in memory. */
   assetBytes: (id: string) => invoke<ArrayBuffer>('asset_bytes', { id }),

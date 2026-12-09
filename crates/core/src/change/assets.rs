@@ -1,5 +1,5 @@
 //! Changes to attachments: add one, store the text read from it, replace its bytes (keeping
-//! the old ones as versions), restore a version, and delete the bytes of purged ones.
+//! the old ones as versions), restore a version, move one to the trash and back, and erase it.
 
 use serde_json::{Value, json};
 
@@ -89,6 +89,50 @@ pub(super) fn restore_version(v: &Vault, id: String, blob: &str) -> Result<Out> 
     a.device = v.device().to_string();
     save(v, Object::Asset(a))?;
     Ok((Some(id), Value::Null))
+}
+
+pub(super) fn trash(v: &Vault, id: String) -> Result<Out> {
+    let mut a = live_asset(v, &id)?;
+    if a.deleted_at.is_some() {
+        return Ok((Some(id), Value::Null));
+    }
+    a.deleted_at = Some(crate::now());
+    a.rev += 1;
+    a.device = v.device().to_string();
+    save(v, Object::Asset(a))?;
+    Ok((Some(id), Value::Null))
+}
+
+pub(super) fn restore(v: &Vault, id: String) -> Result<Out> {
+    let mut a = live_asset(v, &id)?;
+    if a.deleted_at.take().is_none() {
+        return Ok((Some(id), Value::Null));
+    }
+    a.rev += 1;
+    a.device = v.device().to_string();
+    save(v, Object::Asset(a))?;
+    Ok((Some(id), Value::Null))
+}
+
+/// Only an attachment in the trash can be erased: the trash is the one place to undo a removal.
+pub(super) fn purge(v: &Vault, id: String) -> Result<Out> {
+    let a = live_asset(v, &id)?;
+    if a.deleted_at.is_none() {
+        return Err(Error::Invalid("move the attachment to the trash first".into()));
+    }
+    let blobs = mark_purged(v, a)?;
+    delete_unused(v, &blobs)?;
+    Ok((Some(id), Value::Null))
+}
+
+/// Replace an attachment with a purged stub (no name, no text, no versions). Returns the blobs
+/// it held; the caller deletes the ones no other attachment holds.
+pub(super) fn mark_purged(v: &Vault, a: Asset) -> Result<Vec<String>> {
+    let mut blobs = vec![a.blob];
+    blobs.extend(a.versions.into_iter().map(|x| x.blob));
+    let stub = Asset { id: a.id, page: a.page, purged: true, rev: a.rev + 1, device: v.device().to_string(), created_at: crate::now(), ..Default::default() };
+    save(v, Object::Asset(stub))?;
+    Ok(blobs)
 }
 
 /// Does any live attachment hold this blob, now or as a version? Blobs are named by their

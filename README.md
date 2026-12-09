@@ -33,7 +33,10 @@ Notion's structure without giving the text to a cloud.
 Each feature links to its chapter in the [manual](docs/manual/README.md).
 
 - **[Pages in pages](docs/manual/02-pages-and-editor.md#pages-in-pages).** A sidebar tree you can
-  drag to reorder or nest, favorites, duplicate, trash with restore, and delete for good.
+  drag to reorder or nest, favorites, duplicate, trash with restore, and delete for good. Every
+  delete asks first.
+- **[Files](docs/manual/02-pages-and-editor.md#the-files-screen).** Every attachment on one screen,
+  filtered by name, page, type or "not used"; remove a file to the trash and restore it.
 - **[Editor](docs/manual/02-pages-and-editor.md#writing).** Markdown that formats as you type; the
   marks show only on the line you edit. `/` opens a block menu; `[[` links pages (and makes new
   ones); Markdoc `{% callout %}` blocks render in place; each page lists its backlinks.
@@ -175,16 +178,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-76 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+81 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
 files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
 the task by its text), version history (sessions, agents, restore branches, thinning, database
 restore with moved and re-trashed rows, no plaintext, erase on purge), search (the query
-language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices) and shared
-file bytes, backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
+language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), attachments in the trash (a trash on one
+device is not undone by an edit on another), which pages link to a file, and shared file bytes, backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
 devices syncing through a folder and through a live server, and the example workspace. The UI is
 tested from the user's side through the Tauri MCP bridge: creating and unlocking vaults, editing,
 `/` and `[[`, tasks, databases (layouts, columns, filters, pages of rows, freezing, CSV import),
-right-click menus, attachments, the PDF viewer (find, forms, annotations, versions), version history, search filters, trash, agent
+right-click menus, attachments and the Files screen, delete confirmations, the PDF viewer (find, forms, annotations, versions), version history, search filters, trash, agent
 tokens and auto-lock.
 
 `crates/core/examples/edges.rs` runs the edge-case probes (parallel writes, stale task lines, deep

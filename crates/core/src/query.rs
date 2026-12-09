@@ -160,6 +160,29 @@ pub fn trash(st: &State) -> Vec<PageSummary> {
     v
 }
 
+/// The attachments that visible pages link to, each with the ids of those pages (sorted, no
+/// repeats): `![..](asset:<id>)` for an image, `[[file:<id>|..]]` for any other file. A link
+/// from a page in the trash does not count.
+pub fn linked_assets(st: &State) -> HashMap<&str, Vec<&str>> {
+    let mut out: HashMap<&str, Vec<&str>> = HashMap::new();
+    for p in st.pages.values().filter(|p| visible(st, p)) {
+        for prefix in ["asset:", "file:"] {
+            for (i, _) in p.body.match_indices(prefix) {
+                let rest = &p.body[i + prefix.len()..];
+                let id = &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len())];
+                if !id.is_empty() {
+                    out.entry(id).or_default().push(&p.id);
+                }
+            }
+        }
+    }
+    for pages in out.values_mut() {
+        pages.sort_unstable();
+        pages.dedup();
+    }
+    out
+}
+
 pub fn recent(st: &State, n: usize) -> Vec<PageSummary> {
     let mut v: Vec<&Page> = st.pages.values().filter(|p| visible(st, p)).collect();
     v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -350,5 +373,31 @@ Go/no-go check
         let props = BTreeMap::from([("on".to_string(), serde_json::json!("2026-12-01"))]);
         apply(&v, Change::CreatePage { parent: Some(orders), kind: PageKind::Page, title: "ORD-1".into(), icon: None, body: String::new(), props, schema: vec![] }).unwrap();
         assert_eq!(all_tasks(&v.state().unwrap()).len(), 1);
+    }
+
+    #[test]
+    fn linked_attachments_are_found_on_visible_pages_only() {
+        let (_d, v) = test_vault();
+        let mk = |title: &str, body: &str| {
+            apply(&v, Change::CreatePage { parent: None, kind: PageKind::Page, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let images = mk("Images", "![scan](asset:abc123) and ![again](asset:abc123)");
+        let files = mk(
+            "Files",
+            "See [[file:def456|orders.csv]] and ![scan](asset:abc123).
+asset:",
+        );
+        let gone = mk("Old", "![old](asset:old999)");
+        apply(&v, Change::TrashPage { id: gone }).unwrap();
+        let st = v.state().unwrap();
+        let linked = linked_assets(&st);
+        let mut both = vec![images.as_str(), files.as_str()];
+        both.sort_unstable();
+        assert_eq!(linked["abc123"], both, "one entry per page");
+        assert_eq!(linked["def456"], vec![files.as_str()]);
+        assert_eq!(linked.len(), 2, "a link from a trashed page and an empty id do not count");
     }
 }

@@ -1,4 +1,4 @@
-import { CalendarDays, Hash, History, Tag, Database, FilePlus2, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
+import { CalendarDays, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
@@ -18,6 +18,7 @@ import { PageScreen } from '@/pages/page';
 import { SettingsScreen } from '@/pages/settings';
 import { TasksScreen, useOpenTaskCount } from '@/pages/tasks';
 import { TagsScreen } from '@/pages/tags';
+import { FilesScreen } from '@/pages/files';
 import { TrashScreen } from '@/pages/trash';
 
 export function App() {
@@ -57,6 +58,7 @@ function Main() {
       {route.name === 'page' && <PageScreen id={route.id} file={route.file} find={route.find} />}
       {route.name === 'tasks' && <TasksScreen />}
       {route.name === 'calendar' && <CalendarScreen />}
+      {route.name === 'files' && <FilesScreen />}
       {route.name === 'trash' && <TrashScreen />}
       {route.name === 'settings' && <SettingsScreen tab={route.tab} />}
       {route.name === 'activity' && <SettingsScreen tab="activity" />}
@@ -112,6 +114,7 @@ function Shell() {
           () => {},
         ),
     },
+    { id: 'files', keywords: 'files attachments images pdf uploads', label: 'Go to Files', icon: Files, run: () => go({ name: 'files' }) },
     { id: 'trash', keywords: 'trash deleted restore', label: 'Go to Trash', icon: Trash2, run: () => go({ name: 'trash' }) },
     { id: 'settings', keywords: 'settings passphrase theme preferences', label: 'Settings', icon: Settings, run: () => go({ name: 'settings' }) },
     { id: 'tags', keywords: 'tags labels filter group #', label: 'Go to Tags', icon: Tag, run: () => go({ name: 'tags', tags: [] }) },
@@ -139,6 +142,7 @@ function Shell() {
             <NavItem icon={<Home />} label="Home" active={route.name === 'home'} onClick={() => go({ name: 'home' })} />
             <NavItem icon={<ListTodo />} label="Tasks" count={open} active={route.name === 'tasks'} onClick={() => go({ name: 'tasks' })} />
             <NavItem icon={<CalendarDays />} label="Calendar" active={route.name === 'calendar'} onClick={() => go({ name: 'calendar' })} />
+            <NavItem icon={<Files />} label="Files" active={route.name === 'files'} onClick={() => go({ name: 'files' })} />
             <NavItem icon={<Settings />} label="Settings" active={route.name === 'settings' || route.name === 'activity'} onClick={() => go({ name: 'settings' })} />
           </div>
         }

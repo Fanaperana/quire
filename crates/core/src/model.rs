@@ -110,6 +110,9 @@ pub struct Asset {
     /// Earlier contents of the file, newest first (an edited PDF keeps what it replaced).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<AssetVersion>,
+    /// When the attachment was moved to the trash (`None` = not in the trash).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
     #[serde(default)]
     pub purged: bool,
     #[serde(default)]

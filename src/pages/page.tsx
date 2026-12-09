@@ -2,10 +2,12 @@
 // sub-pages, attachments and backlinks. A database page shows the database view instead.
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { PageContextMenu } from '@/components/page-menu';
-import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, FileText, History, ImagePlus, Link2, Maximize2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, FileText, History, Link2, Maximize2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AssetViewer, formatBytes } from '@/components/asset-viewer';
+import { AssetViewer } from '@/components/asset-viewer';
+import { AttachmentList } from '@/components/attachments';
+import { fileLink } from '@/components/file-menu';
 import { Editor, type EditorHandle, type SlashAction } from '@/components/editor/cm-editor';
 import type { LinkKind } from '@/components/editor/links';
 import { IconPicker } from '@/components/icon-picker';
@@ -18,6 +20,7 @@ import { Button, Empty, SectionLabel, Tip } from '@/components/ui';
 import { HistoryDialog } from '@/components/history-dialog';
 import { api, indexPdfText, type AssetInfo, type Page, type PageSummary, type PageLinks, type PageView, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
+import { useConfirm } from '@/lib/confirm';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
 import { cn, message, relative } from '@/lib/utils';
@@ -114,6 +117,8 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
   const pending = useRef<{ body?: string; title?: string }>({});
   const timer = useRef<number | null>(null);
   const lastBody = useRef(page.body);
+  /** The page text as last saved: the attachments' "Not used" mark follows it. */
+  const [savedBody, setSavedBody] = useState(page.body);
   const [assets, setAssets] = useState<AssetInfo[]>([]);
   const [viewing, setViewing] = useState<AssetInfo | null>(null);
   const [csv, setCsv] = useState<{ path: string; at: number } | null>(null);
@@ -129,7 +134,10 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
     setStatus('saving');
     try {
       await api.apply({ op: 'update_page', id: page.id, patch });
-      if (patch.body !== undefined) lastBody.current = patch.body;
+      if (patch.body !== undefined) {
+        lastBody.current = patch.body;
+        setSavedBody(patch.body);
+      }
       setStatus(Object.keys(pending.current).length ? 'dirty' : 'saved');
       if (patch.title !== undefined) refresh();
     } catch (e) {
@@ -164,6 +172,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
   useEffect(() => {
     if (pending.current.body === undefined && page.body !== lastBody.current) {
       lastBody.current = page.body;
+      setSavedBody(page.body);
       editor.current?.setValue(page.body);
     }
   }, [page.body]);
@@ -190,7 +199,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
     for (const f of files) {
       try {
         const a = await api.addAssetBytes(page.id, f);
-        parts.push(a.mime.startsWith('image/') ? `![${a.name.replace(/[[\]]/g, '')}](asset:${a.id})` : `[[file:${a.id}|${a.name.replace(/[\]|]/g, ' ')}]]`);
+        parts.push(fileLink(a));
       } catch (e) {
         toast(message(e), 'error');
       }
@@ -206,7 +215,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
     if (!paths.length) return;
     try {
       const added = await api.addAssetPaths(page.id, paths);
-      const text = added.map((a) => (a.mime.startsWith('image/') ? `![${a.name.replace(/[[\]]/g, '')}](asset:${a.id})` : `[[file:${a.id}|${a.name.replace(/[\]|]/g, ' ')}]]`)).join('\n');
+      const text = added.map(fileLink).join('\n');
       editor.current?.insert(text + '\n', at);
       loadAssets();
       indexPdfText();
@@ -262,8 +271,9 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
     if (kind === 'page') return openPage(target, full);
     if (kind === 'file') {
       const a = assets.find((x) => x.id === target) ?? (await api.assets(null)).find((x) => x.id === target);
-      if (a) setViewing(a);
-      else toast('That attachment is not in the vault any more.', 'error');
+      if (!a) toast('That attachment is not in the vault any more.', 'error');
+      else if (a.deleted_at) toast(`"${a.name}" is in the trash. Restore it from the Trash to open it.`, 'error');
+      else setViewing(a);
       return;
     }
     const found = titles.get(target.toLowerCase());
@@ -397,20 +407,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
                   </div>
                 </section>
               )}
-              {assets.length > 0 && (
-                <section>
-                  <SectionLabel right={<span className="tabular-nums">{assets.length}</span>}>Attachments</SectionLabel>
-                  <div className="space-y-px">
-                    {assets.map((a) => (
-                      <button key={a.id} onClick={() => setViewing(a)} className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
-                        {a.mime.startsWith('image/') ? <ImagePlus className="size-4 text-blue" /> : <Paperclip className="size-4 text-green" />}
-                        <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                        <span className="text-[11.5px] tabular-nums text-faint">{formatBytes(a.size)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
+              <AttachmentList pageId={page.id} body={savedBody} assets={assets} onOpen={setViewing} onRemoved={loadAssets} />
               {links.backlinks.length > 0 && (
                 <section>
                   <SectionLabel right={<span className="tabular-nums">{links.backlinks.length}</span>}>Linked from</SectionLabel>
@@ -468,6 +465,13 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
 
 function PageMenu({ page, peek, onAttach, onHistory }: { page: Page; peek: boolean; onAttach(): void; onHistory(): void }) {
   const { change, go, openPeek, closePeek } = useApp();
+  const confirm = useConfirm();
+  const trash = async () => {
+    if (!(await confirm({ title: `Move "${page.title || 'Untitled'}" to the trash?`, body: 'It goes to the trash with its sub-pages and attachments. You can restore it from there.', action: 'Move to trash' }))) return;
+    await change({ op: 'trash_page', id: page.id }, 'Moved to trash');
+    if (peek) closePeek();
+    else go(page.parent ? { name: 'page', id: page.parent } : { name: 'home' });
+  };
   const item = 'flex h-8 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-muted-foreground';
   return (
     <DropdownMenu.Root>
@@ -497,7 +501,7 @@ function PageMenu({ page, peek, onAttach, onHistory }: { page: Page; peek: boole
             <History /> Version history…
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => void change({ op: 'trash_page', id: page.id }, 'Moved to trash').then(() => (peek ? closePeek() : go(page.parent ? { name: 'page', id: page.parent } : { name: 'home' })))}>
+          <DropdownMenu.Item className={cn(item, 'text-red [&_svg]:text-red')} onSelect={() => void trash()}>
             <Trash2 /> Move to trash
           </DropdownMenu.Item>
           <div className="mt-1 border-t border-border px-2 pb-1 pt-1.5 text-[11.5px] leading-snug text-faint">

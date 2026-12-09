@@ -151,6 +151,18 @@ pub enum Change {
         asset: String,
         blob: String,
     },
+    /// Move an attachment to the trash: it leaves its page's list and search, and its bytes stay.
+    TrashAsset {
+        asset: String,
+    },
+    /// Bring an attachment back from the trash.
+    RestoreAsset {
+        asset: String,
+    },
+    /// Erase an attachment that is in the trash, with all its contents.
+    PurgeAsset {
+        asset: String,
+    },
 }
 
 /// One row of an import: its name and property values by column id.
@@ -184,6 +196,9 @@ impl Change {
             Change::SetAssetText { .. } => "asset.text",
             Change::UpdateAsset { .. } => "asset.update",
             Change::RestoreAssetVersion { .. } => "asset.restore_version",
+            Change::TrashAsset { .. } => "asset.trash",
+            Change::RestoreAsset { .. } => "asset.restore",
+            Change::PurgeAsset { .. } => "asset.purge",
         }
     }
 }
@@ -285,6 +300,9 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
         Change::SetAssetText { asset, text, blob } => assets::set_text(v, asset, text, blob.as_deref())?,
         Change::UpdateAsset { asset, bytes } => assets::update(v, asset, &bytes)?,
         Change::RestoreAssetVersion { asset, blob } => assets::restore_version(v, asset, &blob)?,
+        Change::TrashAsset { asset } => assets::trash(v, asset)?,
+        Change::RestoreAsset { asset } => assets::restore(v, asset)?,
+        Change::PurgeAsset { asset } => assets::purge(v, asset)?,
     };
     audit_by(v, name, target.as_deref(), by)?;
     Ok(out)
