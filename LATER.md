@@ -13,3 +13,4 @@ Ideas found while building, not asked for yet. One line each.
 - A Windows code-signing certificate, so SmartScreen stops warning.
 - macOS release builds (Apple silicon), with notarization.
 - Backups copy attachments under the write lock: copy blobs (immutable) outside it for vaults with large files.
+- Show the update notice on the lock screen too: today Download and Restart appear only after unlock.
