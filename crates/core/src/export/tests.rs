@@ -48,6 +48,7 @@ fn a_vault_exports_as_markdown_csv_and_files_with_working_links() {
     let props = BTreeMap::from([("st".to_string(), json!("Done")), ("tg".to_string(), json!(["a", "b, c"])), ("n".to_string(), json!(12.5))]);
     mk(&v, Some(&db), PageKind::Page, "Launch, \"v2\"", "Row notes", props, vec![]);
     let gone = page(&v, None, "Old secret", "trashed text");
+    attach(&v, &gone, "old.pdf", b"OLD SECRET BYTES");
     apply(&v, Change::TrashPage { id: gone }).unwrap();
 
     let out = d.path().join("export");
@@ -74,7 +75,7 @@ fn a_vault_exports_as_markdown_csv_and_files_with_working_links() {
 
     // Trashed pages stay out.
     let all: Vec<String> = walkdir::WalkDir::new(&out).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_type().is_file()).map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect();
-    assert!(!all.iter().any(|t| t.contains("trashed text")));
+    assert!(!all.iter().any(|t| t.contains("trashed text") || t.contains("OLD SECRET")), "a trashed page and its files stay out");
 }
 
 #[test]

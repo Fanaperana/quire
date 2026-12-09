@@ -4,6 +4,7 @@
 //! own encrypted file, so the folder can live in any sync service or be pushed to a Quire server,
 //! which only ever sees ciphertext. Every change goes through [`change::apply`].
 
+pub mod backup;
 pub mod blobs;
 pub mod change;
 pub mod crypto;

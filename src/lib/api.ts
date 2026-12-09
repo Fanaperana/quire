@@ -221,6 +221,30 @@ export interface ExportReport {
   failed: string[];
 }
 
+export interface BackupFile {
+  path: string;
+  /** When it was made (RFC 3339, UTC). */
+  at: string;
+  bytes: number;
+}
+
+export interface BackupReport {
+  file: BackupFile;
+  objects: number;
+  blobs: number;
+}
+
+export interface BackupConfig {
+  /** Folder for automatic daily backups; null = off. */
+  dir: string | null;
+  keep: number;
+}
+
+export interface BackupStatus {
+  config: BackupConfig;
+  backups: BackupFile[];
+}
+
 export interface SyncReport {
   pulled: number;
   pushed: number;
@@ -338,6 +362,12 @@ export const api = {
   saveAsset: (id: string, path: string) => invoke<void>('asset_save', { id, path }),
   /** Export the whole vault as Markdown, CSV and files into a new folder inside `parent`. */
   exportVault: (parent: string) => invoke<ExportReport>('vault_export', { parent }),
+  backupStatus: () => invoke<BackupStatus>('backup_status'),
+  setBackupConfig: (config: BackupConfig) => invoke<void>('backup_set_config', { config }),
+  /** Back up into `dir`, or into the automatic folder when `dir` is null. */
+  backupNow: (dir: string | null) => invoke<BackupReport>('backup_now', { dir }),
+  /** Unpack a backup file into a new folder inside `parent`; the vault joins the list. */
+  restoreBackup: (file: string, parent: string) => invoke<{ path: string; name: string }>('backup_restore', { file, parent }),
   /** Decrypted bytes of an attachment, in memory. */
   assetBytes: (id: string) => invoke<ArrayBuffer>('asset_bytes', { id }),
   /** Store the text read from an attachment, for search. */

@@ -3,7 +3,7 @@ import { Activity, ArchiveRestore, Bot, FolderOpen, HardDrive, KeyRound, Lock, M
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AgentsSection } from '@/components/agents';
 import { AppearanceSettings } from '@/components/appearance-settings';
-import { ExportSection } from '@/components/backup-settings';
+import { BackupSection, ExportSection } from '@/components/backup-settings';
 import { ActivityView } from '@/pages/activity';
 import { formatBytes } from '@/components/asset-viewer';
 import { PageFrame } from '@/components/shell';
@@ -102,9 +102,14 @@ export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {
             )}
 
             {current.id === 'backup' && (
-              <Section>
-                <ExportSection />
-              </Section>
+              <div className="space-y-3">
+                <Section>
+                  <BackupSection />
+                </Section>
+                <Section>
+                  <ExportSection />
+                </Section>
+              </div>
             )}
 
             {current.id === 'security' && (

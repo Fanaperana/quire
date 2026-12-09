@@ -607,6 +607,8 @@ fn touch(st: State<AppState>) {
 fn start_timers(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last_auto_sync = Instant::now();
+        // The vault last checked for a due backup, and when: a new unlock checks at once.
+        let mut backup_check: Option<(String, Instant)> = None;
         loop {
             std::thread::sleep(Duration::from_secs(15));
             let st = app.state::<AppState>();
@@ -621,6 +623,13 @@ fn start_timers(app: AppHandle) {
                     continue;
                 }
             }
+            if let Ok(v) = st.vault() {
+                let fresh = backup_check.as_ref().is_none_or(|(id, at)| *id != v.id() || at.elapsed() > BACKUP_CHECK_EVERY);
+                if fresh {
+                    backup_check = Some((v.id(), Instant::now()));
+                    auto_backup(&app, v);
+                }
+            }
             let unlocked = st.vault.read().map(|v| v.is_some()).unwrap_or(false);
             if unlocked && s.sync_minutes > 0 && last_auto_sync.elapsed() > Duration::from_secs(u64::from(s.sync_minutes) * 60) {
                 last_auto_sync = Instant::now();
@@ -632,6 +641,23 @@ fn start_timers(app: AppHandle) {
                     });
                 }
             }
+        }
+    });
+}
+
+const BACKUP_CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
+
+/// Run the daily automatic backup if one is due. A failure is shown in the window: a backup
+/// that silently stops is worse than none.
+fn auto_backup(app: &AppHandle, v: Arc<Vault>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || match quire_core::backup::run_if_due(&v) {
+        Ok(Some(_)) => {
+            let _ = app.emit("backup-done", ());
+        }
+        Ok(None) => {}
+        Err(err) => {
+            let _ = app.emit("backup-failed", err.to_string());
         }
     });
 }
@@ -694,6 +720,10 @@ pub fn run() {
             pages_brief,
             csv_cmds::csv_preview,
             data_cmds::vault_export,
+            data_cmds::backup_status,
+            data_cmds::backup_set_config,
+            data_cmds::backup_now,
+            data_cmds::backup_restore,
             history_cmds::history_list,
             history_cmds::history_diff,
             csv_cmds::csv_import_new,

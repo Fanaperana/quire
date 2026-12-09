@@ -72,9 +72,10 @@ export function AppProvider({ info: initial, onLocked, children }: { info: Vault
       listen('locked', () => onLocked()),
       listen('vault-changed', () => refresh()),
       listen<boolean>('sync-state', (e) => setSyncing(e.payload)),
+      listen<string>('backup-failed', (e) => toast(`The automatic backup failed: ${e.payload}`, 'error')),
     ];
     return () => offs.forEach((p) => void p.then((f) => f()));
-  }, [onLocked, refresh]);
+  }, [onLocked, refresh, toast]);
 
   // Input keeps auto-lock away; at most one call every 20 s.
   useEffect(() => {

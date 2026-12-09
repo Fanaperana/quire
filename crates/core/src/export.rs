@@ -37,7 +37,9 @@ pub fn export_vault(v: &Vault, out: &Path) -> Result<ExportReport> {
     let (pages, assets) = {
         let st = v.state()?;
         let pages: Vec<Page> = st.pages.values().filter(|p| visible(&st, p)).cloned().collect();
-        let assets: Vec<Asset> = st.assets.values().filter(|a| !a.purged && a.deleted_at.is_none()).cloned().collect();
+        // As on the Files screen: a file of a page in the trash is in the trash too.
+        let shown = |a: &&Asset| !a.purged && a.deleted_at.is_none() && a.page.as_deref().is_none_or(|id| st.pages.get(id).is_some_and(|p| visible(&st, p)));
+        let assets: Vec<Asset> = st.assets.values().filter(shown).cloned().collect();
         (pages, assets)
     };
     std::fs::create_dir_all(out)?;

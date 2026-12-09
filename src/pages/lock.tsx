@@ -1,6 +1,6 @@
 // Before a vault is open: pick a known vault, open a folder, or create a new one.
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { ArrowLeft, Copy, FolderOpen, KeyRound, Lock, NotebookPen, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { ArchiveRestore, ArrowLeft, Copy, FolderOpen, KeyRound, Loader2, Lock, NotebookPen, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Checkbox, Field, Input } from '@/components/ui';
 import { api, type VaultInfo, type Workspace } from '@/lib/api';
@@ -31,6 +31,7 @@ function Brand() {
 export function LockScreen({ onOpen }: { onOpen(info: VaultInfo): void }) {
   const [step, setStep] = useState<Step>({ name: 'list' });
   const [list, setList] = useState<Workspace[] | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const toast = useToast();
   const confirm = useConfirm();
   const forget = async (w: Workspace) => {
@@ -52,6 +53,24 @@ export function LockScreen({ onOpen }: { onOpen(info: VaultInfo): void }) {
   const pickFolder = async () => {
     const dir = await openDialog({ directory: true, title: 'Open a Quire vault folder' });
     if (typeof dir === 'string') setStep({ name: 'unlock', path: dir, title: shortPath(dir, 2) });
+  };
+
+  const restore = async () => {
+    const file = await openDialog({ title: 'Choose a Quire backup', filters: [{ name: 'Quire backup', extensions: ['zip'] }] });
+    if (typeof file !== 'string') return;
+    const parent = await openDialog({ directory: true, title: 'Choose where to put the restored vault' });
+    if (typeof parent !== 'string') return;
+    setRestoring(true);
+    try {
+      const r = await api.restoreBackup(file, parent);
+      toast(`Restored into ${shortPath(r.path, 2)}. Unlock it with the passphrase it had.`);
+      load();
+      setStep({ name: 'unlock', path: r.path, title: r.name });
+    } catch (e) {
+      toast(message(e), 'error');
+    } finally {
+      setRestoring(false);
+    }
   };
 
   return (
@@ -102,6 +121,9 @@ export function LockScreen({ onOpen }: { onOpen(info: VaultInfo): void }) {
               <FolderOpen /> Open folder…
             </Button>
           </div>
+          <Button variant="ghost" size="sm" className="mt-2 w-full text-muted-foreground" disabled={restoring} onClick={() => void restore()}>
+            {restoring ? <Loader2 className="animate-spin" /> : <ArchiveRestore />} {restoring ? 'Restoring…' : 'Restore a backup…'}
+          </Button>
         </Card>
       )}
       {step.name === 'unlock' && <Unlock path={step.path} title={step.title} onBack={() => setStep({ name: 'list' })} onOpen={onOpen} />}

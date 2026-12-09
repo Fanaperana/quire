@@ -14,6 +14,38 @@ To back up a vault, use [Backup](#backup).
 
 ## Backup
 
+A backup is one `.quire.zip` file that holds the whole vault, still encrypted. It opens only with
+the vault's passphrase or recovery key, so it is safe to keep on a USB disk or in a cloud folder.
+Quire checks every backup after it writes it: it reads the file back and decrypts each page and
+attachment in it. A backup that fails the check is deleted, and you see an error.
+
+### Daily backup
+
+1. Click **Choose folder…** and pick a folder on another disk, or in a folder that a cloud service
+   syncs.
+2. Quire makes the first backup at once. After that it makes one each day while the vault is open.
+3. **Keep the newest** sets how many backups of this vault stay in the folder (7, 14, 30 or 90).
+   Quire deletes older ones of this vault only; other files in the folder are not touched.
+
+The line under the folder shows the last backup. It turns amber when the newest backup is more
+than two days old. If an automatic backup fails, Quire shows an error. **Back up now** makes one at
+once. **Turn off** stops daily backups and keeps the files.
+
+### Back up once
+
+**Back up to…** writes one backup into a folder you choose, for example a USB disk. It does not
+count toward the daily backups.
+
+### Restore a backup
+
+1. Lock the vault (Ctrl/⌘ Shift L).
+2. On the vault list, click **Restore a backup…** and choose the `.quire.zip` file.
+3. Choose a folder. Quire unpacks the backup into a new folder in it, adds it to the vault list,
+   and asks for the passphrase.
+
+A restore never changes the vault you backed up: it makes a new vault folder. Check that it has
+what you expect, then use it in place of the old one. The restored copy counts as a new device.
+
 ### Export everything
 
 **Export…** asks for a folder, then writes a new folder in it named after the vault and the date.

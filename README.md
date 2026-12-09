@@ -85,6 +85,9 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
   [activity log](docs/manual/06-settings.md#activity) that never holds page text.
 - **[Appearance](docs/manual/06-settings.md#appearance).** Light, dark or system theme; eight
   accent colours; four surface tones; UI scale 80–150%; editor text size; page width; reduce motion.
+- **[Backups](docs/manual/06-settings.md#backup).** A daily encrypted backup into a folder you
+  choose, checked after each write by decrypting every record in it; backups by hand; restore
+  into a new folder from the vault list. 12,016 pages back up in 0.9 s.
 - **[Export everything](docs/manual/06-settings.md#export-everything).** One click writes the
   whole vault as Markdown pages, CSV databases and plain files, with working links between them,
   so your data never depends on Quire.
@@ -129,6 +132,7 @@ generated vault of 12,005 objects (2,000 pages and 10,000 database rows, 10.6 MB
 | Search with filters / over 18,000 tasks | 9 ms / 68 ms |
 | Save a 2 KB page / a 1 MB page (encrypted, flushed to disk) | 2 ms / 16 ms |
 | Import 2,000 CSV rows / change a column on 2,000 rows | 1.1 s / 0.9 s |
+| Back up 12,016 records (write and check) / restore / export to Markdown | 0.9 s / 5.7 s / 5.3 s |
 
 Long lists (Tasks, database rows on "All", backlinks) render only the rows in view: in the dev
 build the Tasks screen with 18,000 tasks opens in 264 ms. Commands that scan the vault run off the window's
@@ -182,12 +186,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-88 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+93 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
 files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
 the task by its text), version history (sessions, agents, restore branches, thinning, database
 restore with moved and re-trashed rows, no plaintext, erase on purge), search (the query
-language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), files deleted for good leaving every synced device, the plaintext export (links, names, CSV round trip) (while bytes another device still uses
-stay), attachments in the trash (a trash on one
+language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), files deleted for good leaving every synced device (while bytes another device still uses
+stay), the plaintext export (links, names, CSV read back, trash left out), backups (restore,
+damaged records, unsafe zips, daily rotation), attachments in the trash (a trash on one
 device is not undone by an edit on another), which pages link to a file, and shared file bytes, backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
 devices syncing through a folder and through a live server, and the example workspace. The UI is
 tested from the user's side through the Tauri MCP bridge: creating and unlocking vaults, editing,
