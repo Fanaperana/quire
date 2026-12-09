@@ -113,7 +113,8 @@ mod tests {
     fn round_trip_hidden_names_and_no_plaintext() {
         let dir = tempfile::tempdir().unwrap();
         let s = ObjectStore::new(dir.path(), &Key::random());
-        let p = Page { id: "abc".into(), title: "Bank PIN 4411".into(), body: "secret body".into(), ..Default::default() };
+        // The id has letters hex never holds: a random hex name may contain "abc" by chance.
+        let p = Page { id: "page-xyz".into(), title: "Bank PIN 4411".into(), body: "secret body".into(), ..Default::default() };
         s.put(&Object::Page(p.clone())).unwrap();
         let (all, bad) = s.load_all();
         assert!(bad.is_empty());
@@ -121,7 +122,7 @@ mod tests {
         for e in walkdir::WalkDir::new(dir.path()).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_type().is_file()) {
             let raw = std::fs::read(e.path()).unwrap();
             assert!(!raw.windows(6).any(|w| w == b"secret"));
-            assert!(!e.file_name().to_string_lossy().contains("abc"));
+            assert!(!e.file_name().to_string_lossy().contains("xyz"));
         }
     }
 
