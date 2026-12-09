@@ -35,7 +35,7 @@ export function useAllTags() {
   return tags;
 }
 
-export function TagEditor({ tags, onChange, className }: { tags: string[]; onChange(tags: string[]): void; className?: string }) {
+export function TagEditor({ tags, onChange, className, readOnly }: { tags: string[]; onChange(tags: string[]): void; className?: string; readOnly?: boolean }) {
   const { go } = useApp();
   const confirm = useConfirm();
   const removeTag = async (t: string) => {
@@ -57,6 +57,17 @@ export function TagEditor({ tags, onChange, className }: { tags: string[]; onCha
     setHi(0);
   };
 
+  if (readOnly) {
+    if (!tags.length) return null;
+    return (
+      <div className={cn('flex min-h-7 flex-wrap items-center gap-1', className)}>
+        <Tag className="mr-0.5 size-3.5 shrink-0 text-faint" aria-hidden />
+        {tags.map((t) => (
+          <TagPill key={t} tag={t} onClick={() => go({ name: 'tags', tags: [t] })} />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className={cn('flex min-h-7 flex-wrap items-center gap-1', className)}>
       <Tag className="mr-0.5 size-3.5 shrink-0 text-faint" aria-hidden />

@@ -60,14 +60,181 @@
   border-left: 3px solid var(--foreground);
   padding-left: 14px !important;
 }
+.page-cm .pg-h4,
+.page-cm .pg-h5,
+.page-cm .pg-h6 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  padding-top: 0.4em !important;
+}
+.page-cm .pg-h4 {
+  font-size: 1em;
+}
+.page-cm .pg-h5 {
+  font-size: 0.92em;
+}
+.page-cm .pg-h6 {
+  font-size: 0.86em;
+  color: var(--muted-foreground);
+}
+
+/* Fenced code: one box, a header row in place of the opening fence while the cursor is away. */
 .page-cm .pg-code {
   font-family: var(--font-mono);
   font-size: 13px;
+  line-height: 1.6;
   background: var(--code);
-  padding-left: 12px !important;
+  padding: 0 14px !important;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.page-cm .pg-code-top {
+  border-top: 1px solid var(--border);
+  border-radius: 6px 6px 0 0;
+  margin-top: 4px;
+  padding-top: 4px !important;
+}
+.page-cm .pg-code-bottom {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+  margin-bottom: 4px;
+  padding-bottom: 4px !important;
+}
+.page-cm .pg-code-top.pg-code-bottom {
+  border-radius: 6px;
 }
 .page-cm .pg-code-edge {
   color: var(--faint);
+}
+.page-cm .pg-code-headline {
+  padding: 0 !important;
+}
+.page-cm .pg-code-shut {
+  font-size: 0;
+  line-height: 0;
+  padding-bottom: 6px !important;
+}
+.pg-code-head {
+  /* Inline: a block-level box inside a CodeMirror line adds empty line boxes around it. */
+  display: inline-flex;
+  width: 100%;
+  box-sizing: border-box;
+  vertical-align: top;
+  align-items: center;
+  height: 30px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  user-select: none;
+  cursor: text;
+}
+.pg-code-lang {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.pg-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  min-width: 22px;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.pg-code-copy:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.pg-code-copy[data-done='true'] {
+  color: var(--green);
+}
+.pg-code-copy[data-done='false'] {
+  color: var(--red);
+}
+.pg-code-copy svg {
+  width: 14px;
+  height: 14px;
+}
+.page-cm .pg-icode {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: var(--red);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--code);
+}
+.page-cm .pg-code .pg-icode {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+.page-cm.is-locked .cm-placeholder {
+  display: none;
+}
+.page-cm.is-locked .pg-check {
+  cursor: default;
+}
+.page-cm.is-locked .pg-callout,
+.page-cm.is-locked .pg-code-head {
+  cursor: default;
+}
+
+/* Code inside a rendered block (a callout). */
+.pg-pre {
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code);
+  overflow: hidden;
+}
+.pg-pre pre {
+  margin: 0;
+  padding: 6px 14px 10px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.pg-callout .pg-code-head {
+  margin-bottom: 0;
+}
+.pg-callout ul {
+  list-style: disc;
+  padding-left: 1.3em;
+}
+.pg-callout ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.pg-callout blockquote {
+  border-left: 3px solid currentColor;
+  padding-left: 0.8em;
+}
+.pg-callout h1,
+.pg-callout h2,
+.pg-callout h3,
+.pg-callout h4 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+}
+.pg-callout a {
+  color: var(--signal);
+  text-decoration: underline;
+}
+.pg-callout pre code {
+  padding: 0;
+  background: none;
 }
 .page-cm .pg-task-done {
   color: var(--faint);
@@ -370,6 +537,9 @@
 .pg-chip[data-kind='file'] {
   border-bottom-color: color-mix(in oklch, var(--green) 45%, transparent);
 }
+.page-cm .pg-link * {
+  color: inherit !important;
+}
 .page-cm .pg-link {
   color: var(--signal);
   text-decoration: underline;
@@ -393,4 +563,10 @@
   cursor: default;
   font-size: 13px;
   line-height: normal;
+}
+.pg-callout .pg-code-copy svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 0;
+  color: inherit;
 }

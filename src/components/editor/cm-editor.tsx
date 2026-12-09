@@ -3,7 +3,10 @@
  * - Markdown marks hide away from the cursor; bullets, checkboxes, rules, images and links draw
  *   as widgets. Task lines colour their `@date`, `!priority` and `#tags`.
  * - Markdoc `{% callout %}` blocks draw as a rendered block until the cursor enters them.
+ * - Fenced code is coloured by language; away from the cursor its fences become a header with the
+ *   language name and a copy button.
  * - `[[` opens a page picker, `/` opens the block menu. Pasted files become attachments.
+ * - `readOnly` (the page's View mode) blocks every change the user makes; outside updates still land.
  */
 import { autocompletion, completionKeymap, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -11,7 +14,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, dropCursor, keymap, placeholder as cmPlaceholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -21,6 +24,7 @@ import { rankGroups } from './link-rank';
 import { IMAGE_RE, SVG, links, type LinkKind } from './links';
 import { findBlocks, findDatabases, renderInner } from './markdoc';
 import { addSlot, removeSlot } from './slots';
+import { CodeHeadWidget, codeStyle, decoratePre } from './code-block';
 import { findTables } from './md-table';
 import './editor.css';
 
@@ -30,7 +34,8 @@ const highlight = HighlightStyle.define([
   { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--faint)' },
   { tag: t.link, color: 'var(--signal)', textDecoration: 'underline' },
   { tag: t.url, color: 'var(--faint)' },
-  { tag: t.monospace, fontFamily: 'var(--font-mono)', fontSize: '0.86em', color: 'var(--red)' },
+  // Size and colour for inline code come from `.pg-icode`: a fence with no language is monospace too.
+  { tag: t.monospace, fontFamily: 'var(--font-mono)' },
   { tag: [t.processingInstruction, t.contentSeparator], color: 'var(--faint)' },
   { tag: [t.keyword, t.operatorKeyword], color: 'var(--purple)' },
   { tag: [t.string, t.special(t.string)], color: 'var(--green)' },
@@ -182,11 +187,12 @@ class CalloutWidget extends WidgetType {
     }
     const content = document.createElement('div');
     content.innerHTML = renderInner(this.inner);
+    decoratePre(content);
     body.appendChild(content);
     el.innerHTML = icon;
     el.appendChild(body);
     el.addEventListener('mousedown', (e) => {
-      if ((e.target as HTMLElement).closest('a')) return;
+      if ((e.target as HTMLElement).closest('a') || !view.state.facet(EditorView.editable)) return;
       e.preventDefault();
       view.dispatch({ selection: { anchor: this.at + 1 } });
       view.focus();
@@ -330,7 +336,7 @@ function preview(view: EditorView): DecorationSet {
         const name = node.name;
         const ln = state.doc.lineAt(node.from);
         const isActive = active.has(ln.number);
-        if (/^ATXHeading[1-6]$/.test(name)) addLine(node.from, `pg-h${Math.min(3, Number(name.slice(-1)))}`);
+        if (/^(ATX|Setext)Heading[1-6]$/.test(name)) addLine(node.from, `pg-h${name.slice(-1)}`);
         else if (name === 'Blockquote') {
           for (let p = node.from; p <= node.to; ) {
             const l = state.doc.lineAt(p);
@@ -339,15 +345,47 @@ function preview(view: EditorView): DecorationSet {
           }
         } else if (name === 'FencedCode') {
           codeRanges.push([node.from, node.to]);
+          const first = state.doc.lineAt(node.from);
+          const last = state.doc.lineAt(node.to);
+          const close = node.node.lastChild;
+          const closed = last.number > first.number && close?.name === 'CodeMark' && close.from >= last.from;
+          // Fences show only while the cursor is in the block; otherwise a header takes their place.
+          const editing = touches(node.from, node.to);
           for (let p = node.from; p <= node.to; ) {
             const l = state.doc.lineAt(p);
-            addLine(l.from, l.from === node.from || l.to === node.to ? 'pg-code pg-code-edge' : 'pg-code');
+            const top = l.from === first.from;
+            const bottom = closed && l.from === last.from;
+            addLine(l.from, ['pg-code', top && 'pg-code-top', bottom && 'pg-code-bottom', editing && (top || bottom) && 'pg-code-edge', !editing && top && 'pg-code-headline', !editing && bottom && 'pg-code-shut'].filter(Boolean).join(' '));
             p = l.to + 1;
+          }
+          if (!editing) {
+            const info = node.node.getChild('CodeInfo');
+            const text = node.node.getChild('CodeText');
+            const infoText = info ? state.doc.sliceString(info.from, info.to) : '';
+            const code = text ? state.doc.sliceString(text.from, text.to) : '';
+            out.push(Decoration.replace({ widget: new CodeHeadWidget(infoText, code, first.to) }).range(node.from, first.to));
+            if (closed) out.push(hidden.range(last.from, last.to));
           }
           return false;
         } else if (name === 'HorizontalRule' && !isActive) out.push(Decoration.replace({ widget: new RuleWidget() }).range(node.from, node.to));
         else if (name === 'TaskMarker') taskLines.add(ln.from);
+        else if (name === 'InlineCode') marks.push(Decoration.mark({ class: 'pg-icode' }).range(node.from, node.to));
         if (isActive) return;
+        if (name === 'Escape') {
+          out.push(hidden.range(node.from, node.from + 1));
+          return;
+        }
+        if (name === 'Autolink') {
+          for (const m of node.node.getChildren('LinkMark')) out.push(hidden.range(m.from, m.to));
+          return;
+        }
+        if (name === 'URL' && node.node.parent?.name !== 'Link' && node.node.parent?.name !== 'Image') {
+          // A bare or <angle> URL: open it in the browser like a [label](url) link.
+          const raw = state.doc.sliceString(node.from, node.to);
+          const href = /^www\./i.test(raw) ? `https://${raw}` : /^[\w.+-]+@[\w-]+\.[\w.-]+$/.test(raw) ? `mailto:${raw}` : raw;
+          linkMarks.push(Decoration.mark({ class: 'pg-link', attributes: { 'data-href': href, title: href } }).range(node.from, node.to));
+          return;
+        }
         if (name === 'Link') {
           // [label](url): show only the label, styled as a link that opens in the browser.
           const url = node.node.getChild('URL');
@@ -628,11 +666,18 @@ export interface EditorProps {
   /** Files pasted or dropped: add them to the vault and return the text to insert. */
   onFiles(files: File[]): Promise<string>;
   placeholder?: string;
+  /** View mode: the text can be read, selected and copied, not changed. */
+  readOnly?: boolean;
 }
+
+/** Marks a change that comes from outside the editor (a save from elsewhere, a sync). */
+const external = Annotation.define<boolean>();
+const lockExt = (on: boolean): Extension => [EditorState.readOnly.of(on), EditorView.editable.of(!on)];
 
 export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const lock = useRef(new Compartment());
   const latest = useRef(props);
   latest.current = props;
   titleIndex = props.titles;
@@ -661,7 +706,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
     },
     setValue: (text) => {
       const v = view.current;
-      if (v && v.state.doc.toString() !== text) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+      if (v && v.state.doc.toString() !== text) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, annotations: external.of(true) });
     },
   }));
 
@@ -682,7 +727,11 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       EditorView.lineWrapping,
       markdown({ base: markdownLanguage, codeLanguages: languages }),
       syntaxHighlighting(highlight),
+      syntaxHighlighting(codeStyle),
       previewPlugin,
+      lock.current.of(lockExt(!!latest.current.readOnly)),
+      // Widgets (checkboxes, table grids) write through dispatch, which readOnly alone allows.
+      EditorState.transactionFilter.of((tr) => (tr.docChanged && tr.startState.readOnly && !tr.annotation(external) ? [] : tr)),
       focusField,
       blockField,
       EditorView.focusChangeEffect.of((_s, focusing) => focusEffect.of(focusing)),
@@ -756,11 +805,15 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    view.current?.dispatch({ effects: lock.current.reconfigure(lockExt(!!props.readOnly)) });
+  }, [props.readOnly]);
+
   // Title links redraw when pages are added or renamed.
   useEffect(() => {
     const v = view.current;
     if (v) v.dispatch({ selection: v.state.selection });
   }, [props.titles]);
 
-  return <div ref={host} className="page-cm" />;
+  return <div ref={host} className={props.readOnly ? 'page-cm is-locked' : 'page-cm'} />;
 });

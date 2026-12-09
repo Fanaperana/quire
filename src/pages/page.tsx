@@ -2,7 +2,7 @@
 // sub-pages, attachments and backlinks. A database page shows the database view instead.
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { PageContextMenu } from '@/components/page-menu';
-import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, FileText, History, Link2, Maximize2, MoreHorizontal, Paperclip, Plus, Smile, Star, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, ChevronsRight, Copy, Eye, FileText, History, Link2, Maximize2, MoreHorizontal, Paperclip, PenLine, Plus, Smile, Star, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AssetViewer } from '@/components/asset-viewer';
@@ -22,6 +22,7 @@ import { api, indexPdfText, type AssetInfo, type Page, type PageSummary, type Pa
 import { PageIcon } from '@/lib/icons';
 import { useConfirm } from '@/lib/confirm';
 import { useApp } from '@/lib/store';
+import { useViewOnly } from '@/lib/view-mode';
 import { useToast } from '@/lib/toast';
 import { cn, message, relative } from '@/lib/utils';
 import { DatabaseView } from './database';
@@ -113,6 +114,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
   const toast = useToast();
   const editor = useRef<EditorHandle>(null);
   const [title, setTitle] = useState(page.title);
+  const [viewOnly, setViewOnly] = useViewOnly(page.id);
   // A page with no title (a new one) opens with the cursor in its title, so typing names it.
   const titleRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -316,6 +318,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
           <span className="whitespace-nowrap text-right text-[11.5px] text-faint" aria-live="polite">
             {status === 'saving' ? 'Saving…' : status === 'dirty' ? 'Edited' : `${relative(page.updated_at)}`}
           </span>
+          {!isDb && <ModeSwitch viewOnly={viewOnly} keys={!peek} onChange={(v) => void flush().then(() => setViewOnly(v))} />}
           <Tip label={page.favorite ? 'Remove from favorites' : 'Add to favorites'}>
             <Button variant="ghost" size="icon" aria-label="Favorite" aria-pressed={page.favorite} onClick={() => void change({ op: 'update_page', id: page.id, patch: { favorite: !page.favorite } })}>
               <Star className={cn(page.favorite && 'fill-amber text-amber')} />
@@ -336,14 +339,19 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn('mx-auto pb-10', peek ? 'max-w-none px-10 pt-6' : 'px-12 pt-10', !peek && (isDb ? 'max-w-none' : 'max-w-[var(--page-width,820px)]'))}>
           <div className="group mb-1 flex h-7 items-center gap-1">
+            {viewOnly && !isDb ? (
+              page.icon && <PageIcon icon={page.icon} kind={page.kind} className="mx-1.5 size-7" />
+            ) : (
             <IconPicker value={page.icon} onChange={(icon) => void change({ op: 'update_page', id: page.id, patch: { icon } })}>
               <button className={cn('flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12.5px] text-faint hover:bg-hover hover:text-muted-foreground', page.icon ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')}>
                 {page.icon ? <PageIcon icon={page.icon} kind={page.kind} className="size-7" /> : <><Smile className="size-3.5" /> Add icon</>}
               </button>
             </IconPicker>
+            )}
           </div>
           <textarea
             ref={titleRef}
+            readOnly={viewOnly && !isDb}
             aria-label="Page title"
             value={title}
             rows={1}
@@ -362,7 +370,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
             onBlur={() => void flush()}
             className="mb-3 block w-full resize-none overflow-hidden bg-transparent font-heading text-[26px] font-bold leading-tight outline-none placeholder:text-faint [field-sizing:content]"
           />
-          <TagEditor className="-mt-1 mb-3" tags={page.tags} onChange={(tags) => void change({ op: 'update_page', id: page.id, patch: { tags } })} />
+          <TagEditor className="-mt-1 mb-3" readOnly={viewOnly && !isDb} tags={page.tags} onChange={(tags) => void change({ op: 'update_page', id: page.id, patch: { tags } })} />
           {view.database && (
             <div className="mb-4 border-b border-border pb-3">
               {view.database.schema.map((def) => (
@@ -389,6 +397,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
               onAction={(a) => void onAction(a)}
               onFiles={addFiles}
               placeholder="Write, press / for blocks, [[ to link a page…"
+              readOnly={viewOnly}
             />
           )}
           {!isDb && (
@@ -442,7 +451,7 @@ function PageBody({ view, links, mode, file, find }: { view: PageView; links: Pa
         </div>
       </div>
       <AssetViewer asset={viewing} find={viewingFind} onClose={() => (setViewing(null), setViewingFind(undefined))} />
-      <InlineDatabases root={root} pageId={page.id} />
+      <InlineDatabases root={root} pageId={page.id} readOnly={viewOnly && !isDb} />
       {csv && (
         <CsvImportDialog
           path={csv.path}
@@ -518,5 +527,38 @@ function PageMenu({ page, peek, onAttach, onHistory }: { page: Page; peek: boole
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/** Edit or View for one page (Ctrl+E). View blocks changes to the title, tags, icon and text. */
+/** `keys`: this page owns Ctrl+E (the full page does; a peek beside it does not). */
+function ModeSwitch({ viewOnly, keys, onChange }: { viewOnly: boolean; keys: boolean; onChange(viewOnly: boolean): void }) {
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        latest.current(!viewOnly);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewOnly, keys]);
+  const seg = 'flex h-6 items-center gap-1 rounded-[5px] px-2 text-[12px] [&_svg]:size-3.5';
+  return (
+    <div role="radiogroup" aria-label="Page mode" className="mr-1 flex items-center rounded-md border border-border p-0.5">
+      <Tip label="Edit (Ctrl+E)">
+        <button role="radio" aria-checked={!viewOnly} onClick={() => onChange(false)} className={cn(seg, !viewOnly ? 'bg-hover text-foreground' : 'text-faint hover:text-muted-foreground')}>
+          <PenLine /> Edit
+        </button>
+      </Tip>
+      <Tip label="View only (Ctrl+E)">
+        <button role="radio" aria-checked={viewOnly} onClick={() => onChange(true)} className={cn(seg, viewOnly ? 'bg-signal-soft text-signal' : 'text-faint hover:text-muted-foreground')}>
+          <Eye /> View
+        </button>
+      </Tip>
+    </div>
   );
 }

@@ -40,6 +40,10 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
 - **[Editor](docs/manual/02-pages-and-editor.md#writing).** Markdown that formats as you type; the
   marks show only on the line you edit. `/` opens a block menu; `[[` links pages (and makes new
   ones); Markdoc `{% callout %}` blocks render in place; each page lists its backlinks.
+- **[Code blocks](docs/manual/02-pages-and-editor.md#code-blocks).** Coloured for about 100
+  languages, with the language name and a copy button.
+- **[View mode](docs/manual/02-pages-and-editor.md#view-mode).** An Edit | View switch per page
+  (Ctrl/⌘ E) that blocks changes while you read.
 - **[Side peek and previews](docs/manual/02-pages-and-editor.md#links-between-pages).** A link, a
   sub-page, a row or a task opens in an editable drawer on the right, with "Open as full page".
   Resting on a link shows a preview card.

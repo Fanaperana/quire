@@ -209,3 +209,34 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
     </div>
   );
 }
+
+/** The same table in View mode: text only, no inputs or menus. */
+export function TableView({ text }: { text: string }) {
+  const g = parseTable(text);
+  return (
+    <div className="overflow-x-auto rounded-lg border border-border">
+      <table className="w-full border-collapse text-[13px]">
+        <thead>
+          <tr className="bg-muted/60">
+            {g.header.map((h, c) => (
+              <th key={c} className="border-b border-border px-2 py-1.5 text-left font-medium text-muted-foreground [&:not(:first-child)]:border-l">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {g.rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((v, c) => (
+                <td key={c} className="border-t border-border px-2 py-1.5 align-top [&:not(:first-child)]:border-l">
+                  {v}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

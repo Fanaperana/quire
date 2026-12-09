@@ -3,7 +3,7 @@ import { Database } from 'lucide-react';
 import { useEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useSlots } from '@/components/editor/slots';
-import { TableEditor } from '@/components/md-table-editor';
+import { TableEditor, TableView } from '@/components/md-table-editor';
 import { api, type PageView } from '@/lib/api';
 import { useApp } from '@/lib/store';
 import { DatabaseView } from '@/pages/database';
@@ -35,7 +35,7 @@ function InlineDatabase({ id }: { id: string }) {
 
 /** Portals one live database into every inline-database block inside `root` (the page and the
  * peek each have an editor, and each draws only its own blocks). */
-export function InlineDatabases({ root, pageId }: { root: RefObject<HTMLElement | null>; pageId: string }) {
+export function InlineDatabases({ root, pageId, readOnly }: { root: RefObject<HTMLElement | null>; pageId: string; readOnly?: boolean }) {
   const slots = useSlots().filter((s) => root.current?.contains(s.el));
   return (
     <>
@@ -43,7 +43,7 @@ export function InlineDatabases({ root, pageId }: { root: RefObject<HTMLElement 
         createPortal(
           // Keep keys and clicks inside the block away from CodeMirror.
           <div onKeyDown={(e) => e.stopPropagation()} onPaste={(e) => e.stopPropagation()}>
-            {s.kind === 'table' && s.replace ? <TableEditor text={s.text ?? ''} replace={s.replace} pageId={pageId} /> : <InlineDatabase id={s.id} />}
+            {s.kind === 'table' && s.replace ? readOnly ? <TableView text={s.text ?? ''} /> : <TableEditor text={s.text ?? ''} replace={s.replace} pageId={pageId} /> : <InlineDatabase id={s.id} />}
           </div>,
           s.el,
           s.kind === 'table' ? s.id : `${s.id}-${slots.indexOf(s)}`,

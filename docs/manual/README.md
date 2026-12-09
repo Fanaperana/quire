@@ -33,6 +33,7 @@ to the part you need.
 | Ctrl/⌘ + / − / 0 | Make the UI larger, smaller, or reset it |
 | `/` at the start of a line | Block menu (headings, lists, tables, databases, callouts, files) |
 | `[[` | Link to another page, or make a new one |
+| Ctrl/⌘ E | Switch the page between Edit and View mode |
 | Ctrl/⌘ click on a link | Open the page in full, not in the side peek |
 | Esc | Close the side peek, a menu or a dialog |
 | Ctrl/⌘ F, Ctrl/⌘ P in the PDF viewer | Find in the PDF, print it |

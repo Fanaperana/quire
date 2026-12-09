@@ -38,15 +38,48 @@ on the line you are editing, so the page reads clean.
 
 ![A page in the editor](images/05-page-editor.png)
 
-- `# `, `## `, `### ` start headings.
+- `# ` to `###### ` start headings (six levels).
 - `- ` starts a list, `1. ` a numbered list, `> ` a quote, `---` a line.
-- `**bold**`, `*italic*`, `` `code` ``, `~~strike~~` and `[text](https://…)` links.
+- `**bold**`, `*italic*`, `` `code` ``, `~~strike~~` and `[text](https://…)` links. A bare
+  `https://…` address is a link too. Click a link to open it in your browser.
 - `- [ ] ` starts a checklist item. Checklist items are tasks; see
   [Tasks and the calendar](03-tasks-and-calendar.md).
 - Pages save as you type. The top bar shows "Edited" and then the time of the last save.
 
 The title, the icon above it and the tags under it are part of the page too. Click the icon to
 change it. Click **+ Tag** to add a tag (see [Tags and search](05-tags-and-search.md)).
+
+## Code blocks
+
+Start a code block with three backticks and the language name, and end it with three backticks:
+
+````markdown
+```rust
+fn main() {}
+```
+````
+
+The code is coloured for its language. Quire knows about 100 languages by name or file extension,
+for example `rust`, `ts`, `py`, `go`, `sql`, `bash`, `json`, `yaml`, `html` and `css`. A block with
+no language shows plain text.
+
+When the cursor is outside the block, a header takes the place of the backticks. It shows the
+language name and a copy button. **Copy** puts the code, without the backticks, on the clipboard.
+Click the header or the code to edit the block; the backticks show again. Code blocks inside a
+callout are coloured and have a copy button too.
+
+## View mode
+
+The **Edit | View** switch at the top right of a page sets how the page opens. Press Ctrl/⌘ E to
+switch.
+
+- **Edit** is the default for every page.
+- **View** shows the page as it reads, with no Markdown marks, and blocks changes. You cannot
+  type, tick a checklist item, change the title, the icon or the tags, or edit a simple table.
+  You can still select and copy text, open links and copy code.
+- Quire remembers View mode for each page on this computer until you switch back to Edit. It
+  stores only the page's id, not its text.
+- A database shown inside the page stays editable: it is a page of its own.
 
 ## The `/` block menu
 
