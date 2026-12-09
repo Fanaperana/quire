@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::Result;
-use crate::model::{Asset, Object, Page, PageKind, PagePatch, PropDef};
+use crate::model::{Object, Page, PageKind, PagePatch, PropDef};
 use crate::vault::Vault;
 
+mod assets;
 mod audit;
 mod ops;
 mod pages;
@@ -19,6 +20,7 @@ mod tests;
 mod versions;
 mod write;
 
+pub use assets::MAX_TEXT_CHARS;
 pub use audit::{AuditEntry, audit, audit_by, recent_audit};
 use ops::*;
 use versions::*;
@@ -127,6 +129,11 @@ pub enum Change {
         #[serde(skip)]
         bytes: Vec<u8>,
     },
+    /// Store the text read from an attachment (a PDF's text layer), for search.
+    SetAssetText {
+        asset: String,
+        text: String,
+    },
 }
 
 /// One row of an import: its name and property values by column id.
@@ -157,6 +164,7 @@ impl Change {
             Change::RestoreVersion { .. } => "page.restore_version",
             Change::RestoreDatabase { .. } => "database.restore",
             Change::AddAsset { .. } => "asset.add",
+            Change::SetAssetText { .. } => "asset.text",
         }
     }
 }
@@ -254,17 +262,8 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             let n = restore_database(v, &database, &at)?;
             (Some(database), json!({ "rows": n }))
         }
-        Change::AddAsset { name, mime, page: pg, bytes } => {
-            if let Some(p) = &pg {
-                live_page(v, p)?;
-            }
-            let clean = sanitize_name(&name);
-            let blob = v.blobs.put(&bytes)?;
-            let a = Asset { id: crate::new_id(), name: clean, mime, size: bytes.len() as u64, blob, page: pg, created_at: crate::now(), purged: false, rev: 1, device: v.device().to_string() };
-            let id = a.id.clone();
-            save(v, Object::Asset(a))?;
-            (Some(id.clone()), json!({ "id": id }))
-        }
+        Change::AddAsset { name, mime, page: pg, bytes } => assets::add(v, name, mime, pg, &bytes)?,
+        Change::SetAssetText { asset, text } => assets::set_text(v, asset, text)?,
     };
     audit_by(v, name, target.as_deref(), by)?;
     Ok(out)

@@ -140,6 +140,8 @@ export interface Hit {
   page: PageSummary;
   snippet: string;
   score: number;
+  /** The attachment whose text matched, when the match is inside a file. */
+  file?: { id: string; name: string };
 }
 
 export interface Task {
@@ -180,6 +182,8 @@ export interface AssetInfo {
   size: number;
   page: string | null;
   created_at: string;
+  /** The file's text was read for search. */
+  has_text: boolean;
 }
 
 export interface AddedAsset {
@@ -307,6 +311,10 @@ export const api = {
   saveAsset: (id: string, path: string) => invoke<void>('asset_save', { id, path }),
   /** Decrypted bytes of an attachment, in memory. */
   assetBytes: (id: string) => invoke<ArrayBuffer>('asset_bytes', { id }),
+  /** Store the text read from an attachment, for search. */
+  setAssetText: (id: string, text: string) => invoke<void>('asset_set_text', { id, text }),
+  /** PDFs whose text was never read. */
+  assetsWithoutText: () => invoke<string[]>('assets_without_text'),
 
   syncStatus: () => invoke<SyncStatus>('sync_status'),
   syncConfigure: (config: RemoteConfig | null) => invoke<void>('sync_configure', { config }),
@@ -325,4 +333,9 @@ export const api = {
 /** URL of a decrypted attachment, served from memory by the `quire://` protocol. */
 export function assetUrl(id: string) {
   return navigator.userAgent.includes('Windows') ? `http://quire.localhost/asset/${id}` : `quire://localhost/asset/${id}`;
+}
+
+/** Read the text of new PDFs for search, in the background (pdf.js loads on first use). */
+export function indexPdfText() {
+  void import('@/components/pdf/pdf-text').then((m) => m.indexPdfText()).catch(() => {});
 }

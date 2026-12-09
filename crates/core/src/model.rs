@@ -100,6 +100,10 @@ pub struct Asset {
     pub blob: String,
     pub page: Option<String>,
     pub created_at: String,
+    /// The text inside the file (a PDF's text layer), for search. `Some("")` = read, no text.
+    /// Kept in the encrypted object, like a page's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     #[serde(default)]
     pub purged: bool,
     #[serde(default)]

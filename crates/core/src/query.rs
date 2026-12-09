@@ -172,6 +172,15 @@ pub struct Hit {
     pub page: PageSummary,
     pub snippet: String,
     pub score: u32,
+    /// The attachment whose text matched, when the match is inside a file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileRef>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FileRef {
+    pub id: String,
+    pub name: String,
 }
 
 /// Pages for a search query (see `search` for the query language); a query that does not parse

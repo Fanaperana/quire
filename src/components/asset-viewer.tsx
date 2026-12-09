@@ -31,13 +31,13 @@ export function useSaveAsset() {
   };
 }
 
-export function AssetViewer({ asset, onClose }: { asset: AssetInfo | null; onClose(): void }) {
+export function AssetViewer({ asset, onClose, find }: { asset: AssetInfo | null; onClose(): void; find?: string }) {
   const saveAsset = useSaveAsset();
   if (!asset) return null;
   if (asset.mime === 'application/pdf')
     return (
       <Suspense fallback={null}>
-        <PdfViewer asset={asset} onClose={onClose} />
+        <PdfViewer asset={asset} onClose={onClose} find={find} />
       </Suspense>
     );
   const image = asset.mime.startsWith('image/');

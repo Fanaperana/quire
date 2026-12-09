@@ -28,7 +28,8 @@ interface Tools {
   links: PDFLinkService;
 }
 
-export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): void }) {
+/** `find`: words to look for as soon as the pages show (opened from a search result). */
+export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetInfo; onClose(): void; find?: string }) {
   const toast = useToast();
   const saveAsset = useSaveAsset();
   const container = useRef<HTMLDivElement>(null);
@@ -72,6 +73,10 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
         links.setViewer(viewer);
         bus.on('pagesinit', () => {
           viewer.currentScaleValue = 'page-width';
+          if (initialFind) {
+            setFind((f) => ({ ...f, open: true, query: initialFind }));
+            bus.dispatch('find', { source: null, type: '', query: initialFind, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious: false, matchDiacritics: false });
+          }
         });
         bus.on('pagechanging', (e: { pageNumber: number }) => {
           setPage(e.pageNumber);
@@ -86,6 +91,8 @@ export function PdfViewer({ asset, onClose }: { asset: AssetInfo; onClose(): voi
         links.setDocument(pdf, null);
         tools.current = { bus, viewer, links };
         setDoc(pdf);
+        // A locked PDF is skipped by the background reader: read its text now that it is open.
+        if (!asset.has_text) void import('./pdf-text').then(async (m) => api.setAssetText(asset.id, await m.documentText(pdf))).catch(() => {});
       } catch (e) {
         if (live) setError(`This PDF could not be opened: ${message(e)}`);
       }

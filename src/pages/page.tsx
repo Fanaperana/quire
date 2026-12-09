@@ -16,7 +16,7 @@ import { FloatingPreview, PageHover } from '@/components/page-preview';
 import { PropEditor, PropRow } from '@/components/props';
 import { Button, Empty, SectionLabel, Tip } from '@/components/ui';
 import { HistoryDialog } from '@/components/history-dialog';
-import { api, type AssetInfo, type Page, type PageSummary, type PageLinks, type PageView, type PropValue, type SelectOption } from '@/lib/api';
+import { api, indexPdfText, type AssetInfo, type Page, type PageSummary, type PageLinks, type PageView, type PropValue, type SelectOption } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
 import { useToast } from '@/lib/toast';
@@ -27,7 +27,8 @@ const SAVE_DELAY = 600;
 
 export type PageMode = 'full' | 'peek';
 
-export function PageScreen({ id, mode = 'full' }: { id: string; mode?: PageMode }) {
+/** `file`: an attachment to open at once, with `find` words to look for in it (from a search). */
+export function PageScreen({ id, mode = 'full', file, find }: { id: string; mode?: PageMode; file?: string; find?: string }) {
   const { version, go, closePeek } = useApp();
   const [view, setView] = useState<PageView | null>(null);
   const [links, setLinks] = useState<{ id: string; links: PageLinks } | null>(null);
@@ -63,7 +64,7 @@ export function PageScreen({ id, mode = 'full' }: { id: string; mode?: PageMode 
       </Empty>
     );
   if (!view || view.page.id !== id) return <div className="p-6 text-[13px] text-faint">Loading…</div>;
-  return <PageBody key={id} view={view} links={links?.id === id ? links.links : NO_LINKS} mode={mode} />;
+  return <PageBody key={id} view={view} links={links?.id === id ? links.links : NO_LINKS} mode={mode} file={file} find={find} />;
 }
 
 function Breadcrumbs({ path }: { path: PageSummary[] }) {
@@ -90,7 +91,7 @@ const NO_LINKS: PageLinks = { backlinks: [], children: [] };
 /** Backlinks shown before "Show all": a page linked from thousands of pages opens at once. */
 const LINKS_SHOWN = 50;
 
-function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mode: PageMode }) {
+function PageBody({ view, links, mode, file, find }: { view: PageView; links: PageLinks; mode: PageMode; file?: string; find?: string }) {
   const { page } = view;
   const { change, go, tree, newPage, refresh, openPeek, closePeek } = useApp();
   const peek = mode === 'peek';
@@ -174,6 +175,15 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
 
   const loadAssets = useCallback(() => void api.assets(page.id).then(setAssets, () => {}), [page.id]);
   useEffect(loadAssets, [loadAssets]);
+  // Opened from a search hit inside a file: show that file, looking for the words.
+  const [viewingFind, setViewingFind] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!file) return;
+    void api.assets(page.id).then((list) => {
+      const a = list.find((x) => x.id === file);
+      if (a) (setViewingFind(find), setViewing(a));
+    });
+  }, [file, find, page.id]);
 
   const addFiles = async (files: File[]): Promise<string> => {
     const parts: string[] = [];
@@ -186,6 +196,7 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
       }
     }
     loadAssets();
+    indexPdfText();
     return parts.join('\n');
   };
 
@@ -198,6 +209,7 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
       const text = added.map((a) => (a.mime.startsWith('image/') ? `![${a.name.replace(/[[\]]/g, '')}](asset:${a.id})` : `[[file:${a.id}|${a.name.replace(/[\]|]/g, ' ')}]]`)).join('\n');
       editor.current?.insert(text + '\n', at);
       loadAssets();
+      indexPdfText();
       toast(added.length === 1 ? 'File attached and encrypted' : `${added.length} files attached and encrypted`);
     } catch (e) {
       toast(message(e), 'error');
@@ -426,7 +438,7 @@ function PageBody({ view, links, mode }: { view: PageView; links: PageLinks; mod
           )}
         </div>
       </div>
-      <AssetViewer asset={viewing} onClose={() => setViewing(null)} />
+      <AssetViewer asset={viewing} find={viewingFind} onClose={() => (setViewing(null), setViewingFind(undefined))} />
       <InlineDatabases root={root} pageId={page.id} />
       {csv && (
         <CsvImportDialog

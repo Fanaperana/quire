@@ -7,7 +7,7 @@ import { SearchResults } from '@/components/search-results';
 import { CommandPalette, NavItem, NavSection, Sidebar, WorkspaceHeader, type PaletteCommand } from '@/components/shell';
 import { Tip, tagTone, toneText } from '@/components/ui';
 import { useAllTags } from '@/components/tag-editor';
-import { api, type VaultInfo } from '@/lib/api';
+import { api, indexPdfText, type VaultInfo } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { AppProvider, useApp } from '@/lib/store';
 import { modKey, plural } from '@/lib/utils';
@@ -44,7 +44,7 @@ function Main() {
   return (
     <ErrorBoundary resetKey={key} onHome={() => go({ name: 'home' })}>
       {route.name === 'home' && <HomeScreen />}
-      {route.name === 'page' && <PageScreen id={route.id} />}
+      {route.name === 'page' && <PageScreen id={route.id} file={route.file} find={route.find} />}
       {route.name === 'tasks' && <TasksScreen />}
       {route.name === 'calendar' && <CalendarScreen />}
       {route.name === 'trash' && <TrashScreen />}
@@ -61,6 +61,11 @@ function Shell() {
   const open = useOpenTaskCount();
   const tags = useAllTags();
   const favorites = tree.filter((p) => p.favorite);
+  // PDFs added before text search existed, or by an agent, get their text after an unlock.
+  useEffect(() => {
+    const t = window.setTimeout(indexPdfText, 3000);
+    return () => window.clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

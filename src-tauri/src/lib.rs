@@ -2,6 +2,7 @@
 //! web view through the `quire://` protocol (from memory, never from disk), auto-locks when
 //! idle, and syncs in the background when a remote is set.
 
+mod asset_cmds;
 mod csv_cmds;
 mod history_cmds;
 mod protocol;
@@ -371,6 +372,8 @@ struct AssetInfo {
     size: u64,
     page: Option<String>,
     created_at: String,
+    /// The file's text was read for search (the text itself stays in the core).
+    has_text: bool,
 }
 
 #[tauri::command]
@@ -381,7 +384,7 @@ fn assets_list(st: State<AppState>, page: Option<String>) -> Res<Vec<AssetInfo>>
         .assets
         .values()
         .filter(|a| !a.purged && (page.is_none() || a.page == page))
-        .map(|a| AssetInfo { id: a.id.clone(), name: a.name.clone(), mime: a.mime.clone(), size: a.size, page: a.page.clone(), created_at: a.created_at.clone() })
+        .map(|a| AssetInfo { id: a.id.clone(), name: a.name.clone(), mime: a.mime.clone(), size: a.size, page: a.page.clone(), created_at: a.created_at.clone(), has_text: a.text.is_some() })
         .collect();
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(out)
@@ -731,6 +734,8 @@ pub fn run() {
             assets_list,
             asset_save,
             asset_bytes,
+            asset_cmds::asset_set_text,
+            asset_cmds::assets_without_text,
             sync_status,
             sync_configure,
             sync_now,

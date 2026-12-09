@@ -3,7 +3,7 @@
 // language itself is in crates/core/src/search.rs.
 
 import { Command } from 'cmdk';
-import { AlertCircle, CheckCircle2, Circle, Filter } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Circle, FileText, Filter } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type Hit, type Task } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
@@ -24,12 +24,19 @@ const FILTERS: { key: string; hint: string }[] = [
   { key: 'tag:', hint: 'pages or tasks with a tag (tag:fin* for a prefix)' },
   { key: 'title:', hint: 'words in the title' },
   { key: 'in:', hint: 'under a page' },
-  { key: 'is:', hint: 'page, database, row, favorite, task, open, done' },
+  { key: 'is:', hint: 'page, database, row, favorite, task, open, done, file' },
   { key: 'due:', hint: 'tasks due: today, <today, 2026-12, 2026-12-01..2026-12-31' },
   { key: 'created:', hint: 'made on, before (<) or after (>) a date' },
   { key: 'updated:', hint: 'edited on, before or after a date' },
 ];
-const KINDS = ['page', 'database', 'row', 'favorite', 'task', 'open', 'done'];
+const KINDS = ['page', 'database', 'row', 'favorite', 'task', 'open', 'done', 'file'];
+
+/** What to look for inside a file opened from a hit: the first "phrase", or the first word. */
+function findWords(q: string): string | undefined {
+  const phrase = /"([^"]+)"/.exec(q)?.[1];
+  if (phrase) return phrase;
+  return q.split(/\s+/).find((w) => w.length > 1 && !w.includes(':') && !w.startsWith('-') && !w.startsWith('#'));
+}
 
 /** The word being typed (the last one, when the box does not end in a space). */
 function lastToken(q: string): string {
@@ -126,14 +133,19 @@ export function SearchResults({ q, setQ, close }: { q: string; setQ(v: string): 
               value={`page-${h.page.id}`}
               onSelect={() => {
                 close();
-                go({ name: 'page', id: h.page.id });
+                go(h.file ? { name: 'page', id: h.page.id, file: h.file.id, find: findWords(q) } : { name: 'page', id: h.page.id });
               }}
               className={`${paletteItemClass} !h-auto min-h-8 py-1`}
             >
               <PageIcon icon={h.page.icon} kind={h.page.kind} />
               <span className="min-w-0 flex-1">
                 <Highlight className="block truncate" text={h.page.title || 'Untitled'} terms={terms} />
-                {h.snippet && <span className="block truncate text-[11.5px] text-faint">{h.snippet}</span>}
+                {h.file && (
+                  <span className="flex items-center gap-1 truncate text-[11.5px] text-muted-foreground">
+                    <FileText className="size-3 shrink-0" /> {h.file.name}
+                  </span>
+                )}
+                {h.snippet && <Highlight className="block truncate text-[11.5px] text-faint" text={h.snippet} terms={terms} />}
               </span>
               {h.page.tags.length > 0 && <span className="shrink-0 text-[11.5px] text-faint">{h.page.tags.slice(0, 2).map((t) => `#${t}`).join(' ')}</span>}
             </Command.Item>

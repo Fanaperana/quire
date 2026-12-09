@@ -5,7 +5,9 @@
 //!   Titles rank first, then tags, then text.
 //! - `"exact phrase"` must appear as typed (any case). `-word` leaves out what matches it.
 //! - `tag:work` (`tag:fin*` for a prefix), `title:plan`, `in:Projects` (under a page with that
-//!   title), `is:page|database|row|favorite|task|open|done`.
+//!   title), `is:page|database|row|favorite|task|open|done|file`.
+//! - Words also match the text inside attachments (a PDF's text layer), ranked below page text;
+//!   such a hit names the file. `is:file` (or `is:pdf`) finds words only inside attachments.
 //! - `created:`, `updated:` and `due:` take a date (`2026-12-31`, `2026-12`, `2026`, `today`,
 //!   `yesterday`, `tomorrow`), a comparison (`>2026-12-01`, `<=today`) or a range
 //!   (`2026-12-01..2026-12-31`).
@@ -18,8 +20,10 @@
 use serde::Serialize;
 use time::{Date, Duration, Month, OffsetDateTime, UtcOffset};
 
-use crate::model::{Page, PageKind};
-use crate::query::{Hit, Kids, summary, visible};
+use std::collections::HashMap;
+
+use crate::model::{Asset, Page, PageKind};
+use crate::query::{FileRef, Hit, Kids, summary, visible};
 use crate::tasks::Task;
 use crate::vault::State;
 
@@ -45,6 +49,7 @@ pub enum Kind {
     Task,
     Open,
     Done,
+    File,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -198,7 +203,8 @@ pub fn parse(q: &str) -> Result<Query, String> {
                     "task" | "tasks" => Kind::Task,
                     "open" | "todo" => Kind::Open,
                     "done" | "closed" => Kind::Done,
-                    other => return Err(format!("is:{other} is not a kind (page, database, row, favorite, task, open, done)")),
+                    "file" | "pdf" | "attachment" => Kind::File,
+                    other => return Err(format!("is:{other} is not a kind (page, database, row, favorite, task, open, done, file)")),
                 }),
                 "created" => Term::Created(range(&val)?),
                 "updated" | "edited" => Term::Updated(range(&val)?),
@@ -317,10 +323,10 @@ fn is_row(st: &State, p: &Page) -> bool {
 }
 
 /// Does a page pass one filter term? Words and phrases are scored elsewhere.
-fn page_term(st: &State, p: &Page, title: &str, body: &str, t: &Term) -> bool {
+fn page_term(st: &State, p: &Page, title: &str, body: &str, files: &[File], t: &Term) -> bool {
     match t {
         Term::Word(_) => true,
-        Term::Phrase(ph) => title.contains(ph.as_str()) || body.contains(ph.as_str()),
+        Term::Phrase(ph) => title.contains(ph.as_str()) || body.contains(ph.as_str()) || files.iter().any(|f| f.text.contains(ph.as_str())),
         Term::Tag { name, prefix } => p.tags.iter().any(|x| x == name || (*prefix && x.starts_with(name.as_str()))),
         Term::Title(x) => title.contains(x.as_str()) || fuzzy(title, x).is_some(),
         Term::In(x) => under(st, p, x),
@@ -330,6 +336,7 @@ fn page_term(st: &State, p: &Page, title: &str, body: &str, t: &Term) -> bool {
             Kind::Row => is_row(st, p),
             Kind::Favorite => p.favorite,
             Kind::Task | Kind::Open | Kind::Done => true,
+            Kind::File => !files.is_empty(),
         },
         Term::Created(r) => r.holds(&day_of(&p.created_at)),
         Term::Updated(r) => r.holds(&day_of(&p.updated_at)),
@@ -337,19 +344,54 @@ fn page_term(st: &State, p: &Page, title: &str, body: &str, t: &Term) -> bool {
     }
 }
 
+/// An attachment with text, and that text in lowercase.
+struct File<'a> {
+    asset: &'a Asset,
+    text: String,
+}
+
+/// Attachments that hold text, by page.
+fn files_by_page(st: &State) -> HashMap<&str, Vec<File<'_>>> {
+    let mut out: HashMap<&str, Vec<File>> = HashMap::new();
+    for a in st.assets.values().filter(|a| !a.purged) {
+        if let (Some(page), Some(text)) = (a.page.as_deref(), a.text.as_deref().filter(|t| !t.is_empty())) {
+            out.entry(page).or_default().push(File { asset: a, text: text.to_lowercase() });
+        }
+    }
+    out
+}
+
+/// About 160 characters of a file's text around the first match of `word` (lowercase): PDF
+/// lines can be long, so the start of the line may not show it.
+fn file_snippet(text: &str, word: &str) -> String {
+    let line = text.lines().find(|l| !word.is_empty() && l.to_lowercase().contains(word)).or_else(|| text.lines().find(|l| !l.trim().is_empty())).unwrap_or("");
+    let lower: Vec<char> = line.to_lowercase().chars().collect();
+    let w: Vec<char> = word.chars().collect();
+    let at = (!w.is_empty()).then(|| lower.windows(w.len()).position(|x| x == w.as_slice())).flatten().unwrap_or(0);
+    let start = at.saturating_sub(50);
+    let snip: String = line.chars().skip(start).take(160).collect();
+    let snip = snip.split_whitespace().collect::<Vec<_>>().join(" ");
+    if start > 0 { format!("…{snip}") } else { snip }
+}
+
 /// Pages for a query, best first.
 pub fn pages(st: &State, q: &Query, limit: usize) -> Vec<Hit> {
     let words: Vec<&str> = q.words().collect();
     let k = Kids::of(st);
+    let only_files = q.terms.iter().any(|(neg, t)| !neg && *t == Term::Is(Kind::File));
+    // File text is only read when something can match it.
+    let wants_text = only_files || !words.is_empty() || q.terms.iter().any(|(_, t)| matches!(t, Term::Phrase(_)));
+    let all_files = if wants_text { files_by_page(st) } else { HashMap::new() };
     let mut hits: Vec<Hit> = Vec::new();
     for p in st.pages.values().filter(|p| visible(st, p)) {
         let title = p.title.to_lowercase();
         let body = p.body.to_lowercase();
+        let files: &[File] = all_files.get(p.id.as_str()).map_or(&[], Vec::as_slice);
         if !q.terms.iter().all(|(neg, t)| {
             let pass = match t {
                 // A negated word leaves out pages that contain it anywhere.
                 Term::Word(w) if *neg => title.contains(w.as_str()) || body.contains(w.as_str()) || p.tags.iter().any(|x| x.contains(w.as_str())),
-                _ => page_term(st, p, &title, &body, t),
+                _ => page_term(st, p, &title, &body, files, t),
             };
             pass != *neg
         }) {
@@ -357,7 +399,21 @@ pub fn pages(st: &State, q: &Query, limit: usize) -> Vec<Hit> {
         }
         let mut score = 0u32;
         let mut ok = true;
-        for w in &words {
+        // The file that matched the first word, when it matched only inside a file.
+        let mut file: Option<&File> = None;
+        for (i, w) in words.iter().enumerate() {
+            let in_file = files.iter().map(|f| (f.text.matches(w).count(), f)).filter(|(n, _)| *n > 0).max_by_key(|(n, _)| *n);
+            if only_files {
+                let Some((n, f)) = in_file else {
+                    ok = false;
+                    break;
+                };
+                score += 90 + n.min(20) as u32;
+                if i == 0 {
+                    file = Some(f);
+                }
+                continue;
+            }
             let s_title = short_score(&title, w);
             let s_tag = p.tags.iter().map(|t| short_score(t, w)).max().unwrap_or(0);
             // Title before tag before text; a loose match (letters left out) after an exact one.
@@ -368,6 +424,12 @@ pub fn pages(st: &State, q: &Query, limit: usize) -> Vec<Hit> {
                 200 + s_tag
             } else if body.contains(w) {
                 100 + body.matches(w).count().min(20) as u32
+            } else if let Some((n, f)) = in_file {
+                // Inside an attachment: below the page's own text, above a loose title match.
+                if i == 0 {
+                    file = Some(f);
+                }
+                90 + n.min(20) as u32
             } else if s_title > 0 {
                 50 + s_title
             } else if s_tag > 0 {
@@ -394,7 +456,21 @@ pub fn pages(st: &State, q: &Query, limit: usize) -> Vec<Hit> {
                 })
             })
             .unwrap_or("");
-        hits.push(Hit { page: summary(&k, p), snippet: crate::query::snippet(&p.body, first), score });
+        // A phrase found only inside a file (or `is:file`): name that file.
+        if file.is_none()
+            && let Some(ph) = q.terms.iter().find_map(|(neg, t)| match t {
+                Term::Phrase(x) if !neg => Some(x.as_str()),
+                _ => None,
+            })
+            && (only_files || !(title.contains(ph) || body.contains(ph)))
+        {
+            file = files.iter().find(|f| f.text.contains(ph));
+        }
+        let (snippet, file) = match file {
+            Some(f) => (file_snippet(f.asset.text.as_deref().unwrap_or_default(), first), Some(FileRef { id: f.asset.id.clone(), name: f.asset.name.clone() })),
+            None => (crate::query::snippet(&p.body, first), None),
+        };
+        hits.push(Hit { page: summary(&k, p), snippet, score, file });
     }
     hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| b.page.updated_at.cmp(&a.page.updated_at)));
     hits.truncate(limit);
@@ -592,5 +668,51 @@ mod tests {
         assert!(within_one_typo("rnet", "rent"));
         assert!(within_one_typo("rentt", "rent"));
         assert!(!within_one_typo("rnte", "rent"));
+    }
+
+    fn attach(v: &crate::Vault, page: &str, text: &str) -> String {
+        let id =
+            apply(v, Change::AddAsset { name: "w9.pdf".into(), mime: "application/pdf".into(), page: Some(page.into()), bytes: b"%PDF-1.7".to_vec() }).unwrap()["id"].as_str().unwrap().to_string();
+        apply(v, Change::SetAssetText { asset: id.clone(), text: text.into() }).unwrap();
+        id
+    }
+
+    #[test]
+    fn words_inside_attachments_are_found_and_name_the_file() {
+        let (_d, v) = test_vault();
+        let forms = mk(&v, None, PageKind::Page, "Forms", "", &[]);
+        let notes = mk(&v, None, PageKind::Page, "Notes", "the taxpayer called", &[]);
+        let long = format!("{} Print or type. Taxpayer Identification Number (TIN)", "x ".repeat(200));
+        let w9 = attach(&v, &forms, &long);
+        let st = v.state().unwrap();
+
+        let r = run(&st, "taxpayer", 10);
+        let ids: Vec<&str> = r.pages.iter().map(|h| h.page.id.as_str()).collect();
+        assert_eq!(ids, [notes.as_str(), forms.as_str()], "page text ranks above file text");
+        let hit = &r.pages[1];
+        assert_eq!(hit.file.as_ref().map(|f| f.id.as_str()), Some(w9.as_str()));
+        assert!(hit.snippet.contains("Taxpayer Identification"), "the snippet shows the match: {}", hit.snippet);
+        assert!(r.pages[0].file.is_none());
+
+        let r = run(&st, "is:file taxpayer", 10);
+        assert_eq!(r.pages.iter().map(|h| h.page.id.as_str()).collect::<Vec<_>>(), [forms.as_str()]);
+        let r = run(&st, "is:pdf \"identification number\"", 10);
+        assert_eq!(r.pages[0].file.as_ref().map(|f| f.id.as_str()), Some(w9.as_str()), "a phrase hit names the file");
+        assert!(r.pages[0].snippet.contains("Identification Number"), "{}", r.pages[0].snippet);
+        assert!(run(&st, "is:file called", 10).pages.is_empty(), "is:file ignores page text");
+    }
+
+    #[test]
+    fn attachment_text_is_capped_and_goes_with_a_purge() {
+        let (_d, v) = test_vault();
+        let page = mk(&v, None, PageKind::Page, "Forms", "", &[]);
+        let id = attach(&v, &page, &"a".repeat(crate::change::MAX_TEXT_CHARS + 10));
+        assert_eq!(v.state().unwrap().assets[&id].text.as_ref().unwrap().len(), crate::change::MAX_TEXT_CHARS);
+        attach(&v, &page, "zebra stripes");
+        apply(&v, Change::TrashPage { id: page.clone() }).unwrap();
+        apply(&v, Change::PurgePage { id: page }).unwrap();
+        let st = v.state().unwrap();
+        assert!(run(&st, "zebra", 10).pages.is_empty());
+        assert!(st.assets.values().all(|a| a.text.is_none()), "a purge drops the text");
     }
 }
