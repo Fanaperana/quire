@@ -147,6 +147,11 @@ impl Vault {
         Ok(())
     }
 
+    /// Some object files could not be opened at the last load (damaged, or from a newer app).
+    pub(crate) fn has_unreadable_objects(&self) -> bool {
+        self.warnings.lock().map(|w| !w.is_empty()).unwrap_or(true)
+    }
+
     /// The single-writer lock. Not re-entrant: never call `change::apply` while holding it.
     pub(crate) fn write_guard(&self) -> Result<MutexGuard<'_, ()>> {
         self.writer.lock().map_err(|_| Error::Corrupt("the write lock was poisoned".into()))

@@ -7,6 +7,8 @@
 //! - `GET  /v1/vaults/{vault}/files/{path}` → bytes
 //! - `PUT  /v1/vaults/{vault}/files/{path}` with `If-Match: <hash>` or `If-None-Match: *`
 //!   → 204, or 412 when the file changed meanwhile (compare-and-swap).
+//! - `DELETE /v1/vaults/{vault}/files/blobs/{path}` with `If-Match: <hash>` → 204, 404 when it is
+//!   gone, or 412 when it changed. Only blobs (the bytes of a file deleted for good); objects stay.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -47,7 +49,7 @@ pub fn router(s: Shared) -> Router {
         .route("/health", get(|| async { "ok" }))
         .route("/v1/vaults", get(vaults))
         .route("/v1/vaults/{vault}/files", get(list))
-        .route("/v1/vaults/{vault}/files/{*path}", get(fetch).put(store))
+        .route("/v1/vaults/{vault}/files/{*path}", get(fetch).put(store).delete(remove))
         .layer(DefaultBodyLimit::max(MAX_FILE))
         .with_state(s)
 }
@@ -161,5 +163,32 @@ async fn store(State(s): State<Shared>, Path((vault, path)): Path<(String, Strin
         return err(StatusCode::INTERNAL_SERVER_ERROR, "could not write the file");
     }
     files.insert(path, hash(&body));
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn remove(State(s): State<Shared>, Path((vault, path)): Path<(String, String)>, h: HeaderMap) -> Response {
+    if let Err(r) = check(&s, &h, &vault) {
+        return r;
+    }
+    if !is_sync_path(&path) || !path.starts_with("blobs/") {
+        return err(StatusCode::BAD_REQUEST, "only blobs can be deleted");
+    }
+    let Some(want) = h.get(header::IF_MATCH).and_then(|v| v.to_str().ok()).map(|v| v.trim_matches('"').to_string()) else {
+        return err(StatusCode::PRECONDITION_REQUIRED, "send If-Match");
+    };
+    let mut idx = s.index.lock().await;
+    let files = vault_index(&s, &mut idx, &vault).await;
+    match files.get(&path) {
+        None => return err(StatusCode::NOT_FOUND, "no such file"),
+        Some(have) if *have != want => return err(StatusCode::PRECONDITION_FAILED, "the file changed meanwhile"),
+        Some(_) => {}
+    }
+    match tokio::fs::remove_file(s.root.join(&vault).join(&path)).await {
+        // Gone from the disk already (removed by hand): the index catches up.
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return err(StatusCode::INTERNAL_SERVER_ERROR, "could not delete the file"),
+    }
+    files.remove(&path);
     StatusCode::NO_CONTENT.into_response()
 }

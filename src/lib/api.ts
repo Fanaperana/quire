@@ -215,6 +215,8 @@ export type RemoteView = { kind: 'folder'; path: string } | { kind: 'server'; ur
 export interface SyncReport {
   pulled: number;
   pushed: number;
+  /** Blobs of files deleted for good, removed here or on the remote. */
+  deleted: number;
   conflicts: number;
   skipped: string[];
   at: string;

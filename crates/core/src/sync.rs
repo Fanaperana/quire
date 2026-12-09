@@ -32,6 +32,13 @@ pub trait Remote: Send + Sync {
     /// Write `data` only if the remote file's hash is still `prev` (`None` = must not exist).
     /// Returns false when it changed meanwhile.
     fn put(&self, path: &str, data: &[u8], prev: Option<&str>) -> Result<bool>;
+    /// Delete a blob only if its hash is still `prev`. Returns false when it changed or is gone.
+    /// Objects are never deleted: an erased page or file leaves a stub object instead.
+    fn delete(&self, path: &str, prev: &str) -> Result<bool>;
+}
+
+fn is_blob_path(p: &str) -> bool {
+    is_sync_path(p) && p.starts_with("blobs/")
 }
 
 pub fn hash(data: &[u8]) -> String {
@@ -101,6 +108,18 @@ impl Remote for FolderRemote {
             return Ok(false);
         }
         write_atomic(&p, data)?;
+        Ok(true)
+    }
+
+    fn delete(&self, path: &str, prev: &str) -> Result<bool> {
+        if !is_blob_path(path) {
+            return Err(Error::Remote(format!("bad path {path}")));
+        }
+        let p = self.root.join(path);
+        if std::fs::read(&p).ok().map(|d| hash(&d)).as_deref() != Some(prev) {
+            return Ok(false);
+        }
+        std::fs::remove_file(&p)?;
         Ok(true)
     }
 }
@@ -204,6 +223,18 @@ impl Remote for HttpRemote {
             c => Err(status_err(c)),
         }
     }
+
+    fn delete(&self, path: &str, prev: &str) -> Result<bool> {
+        if !is_blob_path(path) {
+            return Err(Error::Remote(format!("bad path {path}")));
+        }
+        let r = self.agent.delete(&self.url(path)).header("Authorization", &self.auth()).header("If-Match", prev).call().map_err(net)?;
+        match r.status().as_u16() {
+            200 | 204 => Ok(true),
+            404 | 412 => Ok(false),
+            c => Err(status_err(c)),
+        }
+    }
 }
 
 /* Remote settings (sealed, this device only) ------------------------------ */
@@ -273,6 +304,8 @@ pub struct Report {
     pub pushed: usize,
     /// Pages edited on both sides; the older text was kept as a conflict copy.
     pub conflicts: usize,
+    /// Blobs of files deleted for good, removed here or on the remote.
+    pub deleted: usize,
     /// Files that could not be synced this time, with the reason.
     pub skipped: Vec<String>,
     pub at: String,
@@ -291,6 +324,7 @@ pub fn sync(v: &Vault, cfg: &RemoteConfig) -> Result<Report> {
         let again = sync_with(v, remote.as_ref(), cfg)?;
         report.pushed += again.pushed;
         report.pulled += again.pulled;
+        report.deleted += again.deleted;
         report.skipped.extend(again.skipped);
     }
     Ok(report)
@@ -322,23 +356,19 @@ pub fn sync_with(v: &Vault, remote: &dyn Remote, cfg: &RemoteConfig) -> Result<R
     }
     let mut report = Report { at: crate::now(), ..Default::default() };
     let mut reload_objects = false;
-    let paths: BTreeSet<&String> = remote_list.keys().chain(local.keys()).collect();
-    // vault.json first, so a new remote gets the key file before any object.
-    let mut ordered: Vec<&String> = paths.into_iter().collect();
-    ordered.sort_by_key(|p| (p.as_str() != keyfile::FILE_NAME, p.starts_with("objects"), (*p).clone()));
-    for path in ordered {
+    let paths: BTreeSet<String> = remote_list.keys().chain(local.keys()).chain(base.keys()).cloned().collect();
+    // vault.json first, so a new remote gets the key file before any object; then the objects;
+    // then the blobs, whose fate depends on the merged objects (which attachments hold them).
+    let (blobs, mut ordered): (Vec<String>, Vec<String>) = paths.into_iter().partition(|p| p.starts_with("blobs/"));
+    ordered.sort_by_key(|p| (p.as_str() != keyfile::FILE_NAME, p.clone()));
+    for path in &ordered {
         let l = local.get(path);
         let r = remote_list.get(path);
         let b = base.get(path).cloned();
-        let is_blob = path.starts_with("blobs/");
         let res: Result<()> = (|| {
             match (l, r) {
                 (Some(l), Some(r)) if l == r => {
                     base.insert(path.clone(), l.clone());
-                }
-                (Some(_), Some(r)) if is_blob => {
-                    // Content-addressed: same name, same content. Keep ours.
-                    base.insert(path.clone(), r.clone());
                 }
                 (Some(l), Some(r)) => {
                     let choice = if b.as_ref() == Some(l) {
@@ -366,22 +396,75 @@ pub fn sync_with(v: &Vault, remote: &dyn Remote, cfg: &RemoteConfig) -> Result<R
                         }
                     }
                 }
-                (Some(_), None) => {
-                    let data = std::fs::read(v.dir().join(path))?;
-                    if remote.put(path, &data, None)? {
-                        report.pushed += 1;
-                        base.insert(path.clone(), hash(&data));
-                    } else {
-                        report.skipped.push(format!("{path}: appeared on the remote meanwhile; sync again"));
-                    }
-                }
+                (Some(_), None) => push_new(v, remote, path, &mut base, &mut report)?,
                 (None, Some(r)) => {
                     pull(v, remote, path)?;
                     reload_objects |= path != keyfile::FILE_NAME;
                     report.pulled += 1;
                     base.insert(path.clone(), r.clone());
                 }
-                (None, None) => {}
+                (None, None) => {
+                    base.remove(path);
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = res {
+            report.skipped.push(format!("{path}: {e}"));
+        }
+    }
+    if reload_objects {
+        v.reload()?;
+    }
+    // Blobs are named by their content and shared by attachments with the same bytes, so a
+    // missing file alone does not say "deleted". A blob may go only when no merged attachment
+    // holds it, the objects merged without a gap (a skipped or unreadable object might hold it),
+    // and the remote copy is the one this device saw at its last sync (a new upload may belong
+    // to an object this device has not seen).
+    let complete = report.skipped.is_empty() && !v.has_unreadable_objects();
+    let held = held_blobs(&*v.state()?);
+    for path in &blobs {
+        let l = local.get(path);
+        let r = remote_list.get(path);
+        let seen = base.get(path).cloned();
+        let wanted = held.contains(path.as_str());
+        let may_delete = complete && !wanted;
+        let res: Result<()> = (|| {
+            match (l, r) {
+                (_, Some(r)) if may_delete && seen.as_ref() == Some(r) => {
+                    // Deleted for good on this device, or left behind on both sides: delete the
+                    // remote copy, then ours.
+                    if remote.delete(path, r)? {
+                        if l.is_some() {
+                            std::fs::remove_file(v.dir().join(path))?;
+                        }
+                        base.remove(path);
+                        report.deleted += 1;
+                    } else {
+                        report.skipped.push(format!("{path}: changed on the remote meanwhile; sync again"));
+                    }
+                }
+                (Some(_), Some(r)) => {
+                    // Content-addressed: same name, same content. Keep ours.
+                    base.insert(path.clone(), r.clone());
+                }
+                (Some(_), None) if wanted => push_new(v, remote, path, &mut base, &mut report)?,
+                (Some(_), None) if may_delete && seen.is_some() => {
+                    // Another device deleted it for good.
+                    std::fs::remove_file(v.dir().join(path))?;
+                    base.remove(path);
+                    report.deleted += 1;
+                }
+                (None, Some(r)) if wanted => {
+                    pull(v, remote, path)?;
+                    report.pulled += 1;
+                    base.insert(path.clone(), r.clone());
+                }
+                (None, None) => {
+                    base.remove(path);
+                }
+                // Not held and not seen in this form before, or the merge had a gap: leave it.
+                _ => {}
             }
             Ok(())
         })();
@@ -390,11 +473,32 @@ pub fn sync_with(v: &Vault, remote: &dyn Remote, cfg: &RemoteConfig) -> Result<R
         }
     }
     save_base(v, cfg, &base)?;
-    if reload_objects {
-        v.reload()?;
-    }
     crate::change::audit(v, "sync.run", None)?;
     Ok(report)
+}
+
+/// Send a file the remote does not have yet.
+fn push_new(v: &Vault, remote: &dyn Remote, path: &str, base: &mut BTreeMap<String, String>, report: &mut Report) -> Result<()> {
+    let data = std::fs::read(v.dir().join(path))?;
+    if remote.put(path, &data, None)? {
+        report.pushed += 1;
+        base.insert(path.to_string(), hash(&data));
+    } else {
+        report.skipped.push(format!("{path}: appeared on the remote meanwhile; sync again"));
+    }
+    Ok(())
+}
+
+/// The sync paths of the blobs some attachment that is not erased holds, as its bytes or as an
+/// earlier version (a file in the trash still holds its bytes).
+fn held_blobs(st: &crate::vault::State) -> std::collections::HashSet<String> {
+    st.assets
+        .values()
+        .filter(|a| !a.purged)
+        .flat_map(|a| std::iter::once(&a.blob).chain(a.versions.iter().map(|x| &x.blob)))
+        .filter(|b| b.len() > 2)
+        .map(|b| format!("blobs/{}/{b}", &b[..2]))
+        .collect()
 }
 
 /// Download a file, check it belongs to this vault, and write it in place.
@@ -610,6 +714,97 @@ mod tests {
             assert!(asset.deleted_at.is_some(), "the file stays in the trash");
             assert_eq!(asset.text.as_deref(), Some("second"), "and keeps the newer edit");
         }
+    }
+
+    /// Two devices that share a remote folder: A, then B cloned from it.
+    fn two_devices() -> (tempfile::TempDir, Vault, tempfile::TempDir, Vault, tempfile::TempDir, RemoteConfig) {
+        let (d1, a) = test_vault();
+        let remote_dir = tempfile::tempdir().unwrap();
+        let cfg = RemoteConfig::Folder { path: remote_dir.path().display().to_string() };
+        sync(&a, &cfg).unwrap();
+        let d2 = tempfile::tempdir().unwrap();
+        clone_into(&FolderRemote { root: remote_dir.path().into() }, &d2.path().join("b")).unwrap();
+        let b = Vault::unlock(&d2.path().join("b"), "test passphrase", false).unwrap();
+        (d1, a, d2, b, remote_dir, cfg)
+    }
+
+    fn attach(v: &Vault, page: &str, bytes: &[u8]) -> String {
+        apply(v, Change::AddAsset { name: "scan.png".into(), mime: "image/png".into(), page: Some(page.into()), bytes: bytes.to_vec() }).unwrap()["id"].as_str().unwrap().to_string()
+    }
+
+    fn blob_files(dir: &Path) -> Vec<String> {
+        scan(dir).unwrap().into_iter().map(|e| e.path).filter(|p| p.starts_with("blobs/")).collect()
+    }
+
+    #[test]
+    fn a_file_deleted_for_good_leaves_every_device_and_the_remote() {
+        let (_d1, a, d2, b, remote_dir, cfg) = two_devices();
+        let page = mk(&a, "Scans", "");
+        let id = attach(&a, &page, b"private scan");
+        sync(&a, &cfg).unwrap();
+        sync(&b, &cfg).unwrap();
+        assert_eq!(blob_files(&d2.path().join("b")).len(), 1, "B has the bytes");
+
+        apply(&a, Change::TrashAsset { asset: id.clone() }).unwrap();
+        apply(&a, Change::PurgeAsset { asset: id.clone() }).unwrap();
+        sync(&a, &cfg).unwrap();
+        assert!(blob_files(remote_dir.path()).is_empty(), "the remote drops the bytes");
+        sync(&b, &cfg).unwrap();
+        assert!(b.state().unwrap().assets[&id].purged);
+        assert!(blob_files(&d2.path().join("b")).is_empty(), "B drops the bytes");
+        // And nobody pulls them back.
+        sync(&a, &cfg).unwrap();
+        sync(&b, &cfg).unwrap();
+        assert!(blob_files(a.dir()).is_empty());
+        assert!(blob_files(remote_dir.path()).is_empty());
+    }
+
+    #[test]
+    fn bytes_another_device_still_uses_survive_a_purge() {
+        let (_d1, a, _d2, b, remote_dir, cfg) = two_devices();
+        let page = mk(&a, "Scans", "");
+        let id = attach(&a, &page, b"same bytes");
+        sync(&a, &cfg).unwrap();
+        sync(&b, &cfg).unwrap();
+        // B attaches a file with the same bytes and does not sync yet; A erases its copy.
+        let twin = attach(&b, &page, b"same bytes");
+        apply(&a, Change::TrashAsset { asset: id.clone() }).unwrap();
+        apply(&a, Change::PurgeAsset { asset: id }).unwrap();
+        sync(&a, &cfg).unwrap();
+        sync(&b, &cfg).unwrap();
+        sync(&a, &cfg).unwrap();
+        for v in [&a, &b] {
+            let blob = v.state().unwrap().assets[&twin].blob.clone();
+            assert_eq!(v.blobs.get(&blob).unwrap().as_slice(), b"same bytes", "the twin keeps its bytes");
+        }
+        assert_eq!(blob_files(remote_dir.path()).len(), 1, "the remote has them again");
+    }
+
+    #[test]
+    fn no_bytes_are_deleted_while_the_merge_has_a_gap_or_the_remote_copy_is_new() {
+        let (_d1, a, _d2, _b, remote_dir, cfg) = two_devices();
+        let page = mk(&a, "Scans", "");
+        let id = attach(&a, &page, b"private scan");
+        sync(&a, &cfg).unwrap();
+        let blob = blob_files(remote_dir.path()).pop().unwrap();
+        apply(&a, Change::TrashAsset { asset: id.clone() }).unwrap();
+        apply(&a, Change::PurgeAsset { asset: id }).unwrap();
+
+        // An object this device cannot open (damaged, or from a newer app) might hold the bytes.
+        let junk = a.dir().join("objects/ab/abcdef0123456789");
+        std::fs::create_dir_all(junk.parent().unwrap()).unwrap();
+        std::fs::write(&junk, b"not an object").unwrap();
+        a.reload().unwrap();
+        assert_eq!(sync(&a, &cfg).unwrap().deleted, 0);
+        assert_eq!(blob_files(remote_dir.path()), vec![blob.clone()], "the remote keeps the bytes");
+        std::fs::remove_file(&junk).unwrap();
+        std::fs::remove_file(remote_dir.path().join("objects/ab/abcdef0123456789")).unwrap();
+        a.reload().unwrap();
+
+        // Uploaded again since this device last saw it: it may belong to an unseen object.
+        std::fs::write(remote_dir.path().join(&blob), b"uploaded again").unwrap();
+        assert_eq!(sync(&a, &cfg).unwrap().deleted, 0);
+        assert_eq!(blob_files(remote_dir.path()), vec![blob]);
     }
 
     #[test]

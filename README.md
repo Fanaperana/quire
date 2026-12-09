@@ -109,8 +109,9 @@ token name appears in any file of the folder (checked with `grep -r`).
 
 One file per page keeps the folder friendly to backups and file sync. Groundwork for a self-hosted
 cloud is in the repo but not in the app yet: `crates/core/src/sync.rs` (folder and server remotes,
-compare-and-swap writes, conflict copies) and `crates/server` (a server that stores only
-ciphertext). Both are tested; neither has UI.
+compare-and-swap writes, conflict copies, and files deleted for good leave every device and the
+remote) and `crates/server` (a server that stores only ciphertext). Both are tested; neither has
+UI.
 
 ## Speed
 
@@ -178,11 +179,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-81 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+84 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
 files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
 the task by its text), version history (sessions, agents, restore branches, thinning, database
 restore with moved and re-trashed rows, no plaintext, erase on purge), search (the query
-language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), attachments in the trash (a trash on one
+language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices), files deleted for good leaving every synced device (while bytes another device still uses
+stay), attachments in the trash (a trash on one
 device is not undone by an edit on another), which pages link to a file, and shared file bytes, backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
 devices syncing through a folder and through a live server, and the example workspace. The UI is
 tested from the user's side through the Tauri MCP bridge: creating and unlocking vaults, editing,

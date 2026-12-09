@@ -59,6 +59,23 @@ fn two_devices_sync_through_the_server_which_sees_only_ciphertext() {
     let path = a.objects.rel_path(&id);
     assert!(!remote.put(&path, b"stale", Some("0000")).unwrap());
     assert!(!remote.put(&path, b"stale", None).unwrap());
+
+    // A file deleted for good on B leaves the server and A.
+    let file = apply(&b, Change::AddAsset { name: "scan.png".into(), mime: "image/png".into(), page: Some(id.clone()), bytes: b"private scan".to_vec() }).unwrap()["id"].as_str().unwrap().to_string();
+    sync(&b, &cfg).unwrap();
+    sync(&a, &cfg).unwrap();
+    let blobs = |p: &std::path::Path| walkdir(p).into_iter().filter(|f| f.components().any(|c| c.as_os_str() == "blobs")).count();
+    assert_eq!((blobs(data.path()), blobs(a.dir())), (1, 1));
+    // An object cannot be deleted, and a blob only with its current hash.
+    assert!(remote.delete(&path, "0000").is_err());
+    let blob_path = format!("blobs/{}/{}", &b.state().unwrap().assets[&file].blob[..2], b.state().unwrap().assets[&file].blob);
+    assert!(!remote.delete(&blob_path, "0000").unwrap());
+    apply(&b, Change::TrashAsset { asset: file.clone() }).unwrap();
+    apply(&b, Change::PurgeAsset { asset: file }).unwrap();
+    let r = sync(&b, &cfg).unwrap();
+    assert_eq!(r.deleted, 1, "{r:?}");
+    assert_eq!(sync(&a, &cfg).unwrap().deleted, 1);
+    assert_eq!((blobs(data.path()), blobs(a.dir()), blobs(b.dir())), (0, 0, 0));
 }
 
 fn walkdir(p: &std::path::Path) -> Vec<std::path::PathBuf> {
