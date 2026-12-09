@@ -2,7 +2,7 @@
 
 [Manual home](README.md) · Previous: [Tags and search](05-tags-and-search.md)
 
-Open **Settings** in the sidebar. It has six tabs on the left.
+Open **Settings** in the sidebar. It has seven tabs on the left.
 
 ## Vault
 
@@ -140,3 +140,14 @@ folder and never holds page text.
 - Many saves of one page in a row fold into one line with a count, for example "× 6".
 - Click a page name to open it in the side peek.
 - A change by an agent shows the token's name.
+
+## About
+
+The version of Quire, and updates.
+
+- Quire checks the [Releases](https://github.com/Fanaperana/quire/releases) page once a day. When a
+  newer version is there, **Update** shows at the bottom of the sidebar.
+- **Download** fetches it and checks it against Quire's signing key. An update that fails the
+  check is not installed.
+- **Restart to update** locks the vault, installs the new version and opens it.
+- **Check for updates** looks at once.

@@ -255,6 +255,9 @@ docs/manual     the user manual, with screenshots
 - Files other than images and PDFs export only.
 - A backup holds the write lock while it copies the vault, so edits wait for it: 0.9 s for 12,016
   records, longer for a vault with many large attachments.
+- The Windows installer is not code-signed: SmartScreen warns on the first run. Updates are
+  signed with Quire's own updater key and checked before they install.
+- No macOS build yet (the release workflow builds Windows and Linux).
 - Built and hand-tested on Windows 11 only; CI builds and tests on Windows and Linux. macOS and
   Linux are not tested by hand yet.
 
