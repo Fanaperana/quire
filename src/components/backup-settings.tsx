@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatBytes } from '@/components/asset-viewer';
 import { Button, Select } from '@/components/ui';
 import { api, type BackupStatus, type ExportReport } from '@/lib/api';
+import { useConfirm } from '@/lib/confirm';
 import { useToast } from '@/lib/toast';
 import { cn, message, plural, relative, shortPath } from '@/lib/utils';
 
@@ -81,6 +82,7 @@ export function ExportSection() {
 
 export function BackupSection() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [busy, setBusy] = useState<'auto' | 'once' | null>(null);
 
@@ -113,6 +115,8 @@ export function BackupSection() {
 
   const setKeep = async (keep: number) => {
     if (!status) return;
+    const extra = status.backups.length - keep;
+    if (extra > 0 && !(await confirm({ title: `Delete ${plural(extra, 'older daily backup')}?`, body: `The next daily backup keeps the newest ${keep} and deletes the ${plural(extra, 'older one')} of this vault from the folder. Backups made with Back up to… are not touched.`, action: 'Keep fewer' }))) return;
     await api.setBackupConfig({ ...status.config, keep }).catch((e) => toast(message(e), 'error'));
     load();
   };
@@ -124,6 +128,7 @@ export function BackupSection() {
     try {
       const r = await api.backupNow(dir);
       toast(`Backed up and checked: ${plural(r.objects, 'record')}, ${plural(r.blobs, 'file')}`);
+      if (r.damaged > 0) toast(`${plural(r.damaged, 'record')} in this vault could not be opened at unlock and ${r.damaged === 1 ? 'was' : 'were'} copied as ${r.damaged === 1 ? 'it is' : 'they are'}. See Settings → Vault.`, 'error');
     } catch (e) {
       toast(message(e), 'error');
     } finally {

@@ -34,6 +34,24 @@ pub struct ExportReport {
 /// trash are left out.
 pub fn export_vault(v: &Vault, out: &Path) -> Result<ExportReport> {
     check_target(v.dir(), out)?;
+    let created = !out.exists();
+    let result = write_export(v, out);
+    // A half export is plaintext nobody asked to keep: remove what this call wrote.
+    if result.is_err() {
+        if created {
+            let _ = std::fs::remove_dir_all(out);
+        } else if let Ok(entries) = std::fs::read_dir(out) {
+            for e in entries.flatten() {
+                let _ = if e.path().is_dir() { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
+            }
+        }
+    }
+    let report = result?;
+    crate::change::audit(v, "vault.export", None)?;
+    Ok(report)
+}
+
+fn write_export(v: &Vault, out: &Path) -> Result<ExportReport> {
     let (pages, assets) = {
         let st = v.state()?;
         let pages: Vec<Page> = st.pages.values().filter(|p| visible(&st, p)).cloned().collect();
@@ -71,7 +89,6 @@ pub fn export_vault(v: &Vault, out: &Path) -> Result<ExportReport> {
         }
     }
     report.failed.sort();
-    crate::change::audit(v, "vault.export", None)?;
     Ok(report)
 }
 
@@ -189,6 +206,8 @@ impl<'a> Plan<'a> {
         let depth = from.components().count().saturating_sub(1);
         let up = "../".repeat(depth);
         let link = |p: &Path| format!("{up}{}", encode_path(p));
+        // `[` and `]` in a label would end the link text early.
+        let label_text = |l: &str| l.replace('[', r"\[").replace(']', r"\]");
 
         let mut out = String::with_capacity(body.len());
         let mut rest = body;
@@ -214,20 +233,23 @@ impl<'a> Plan<'a> {
                 }
                 continue;
             }
-            let Some(end) = tail.find("]]") else {
-                out.push_str(tail);
-                rest = "";
-                break;
+            // A link ends at the first `]]` on its line, before any other `[[`; a `[[` with no
+            // such end is text, and the scan goes on after it.
+            let end = tail[2..].find("]]").map(|e| e + 2).filter(|&e| !tail[2..e].contains('\n') && !tail[2..e].contains("[["));
+            let Some(end) = end else {
+                out.push_str("[[");
+                rest = &tail[2..];
+                continue;
             };
             let inner = &tail[2..end];
             let (target, label) = inner.split_once('|').unwrap_or((inner, ""));
             let replaced = if let Some(id) = target.strip_prefix("file:") {
                 let label = if label.is_empty() { id } else { label };
-                Some(self.files.get(id).map_or_else(|| label.to_string(), |p| format!("[{label}]({})", link(p))))
+                Some(self.files.get(id).map_or_else(|| label.to_string(), |p| format!("[{}]({})", label_text(label), link(p))))
             } else if let Some(id) = target.strip_prefix("page:") {
                 let title = self.by_id.get(id).map(|p| p.title.as_str()).unwrap_or(id);
                 let label = if label.is_empty() { title } else { label };
-                Some(self.pages.get(id).map_or_else(|| label.to_string(), |p| format!("[{label}]({})", link(p))))
+                Some(self.pages.get(id).map_or_else(|| label.to_string(), |p| format!("[{}]({})", label_text(label), link(p))))
             } else {
                 None // `[[Title]]` stays a wiki link: Obsidian and others read it as is
             };
@@ -313,7 +335,15 @@ fn cell(v: Option<&Value>) -> String {
 /// A title as a file name that Windows, macOS and Linux all accept.
 pub(crate) fn safe_name(title: &str) -> String {
     let cleaned: String = title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '-' } else { c }).collect();
-    let mut name: String = cleaned.trim().chars().take(80).collect();
+    // At most 80 characters and 200 bytes: Linux and macOS limit a name to 255 bytes, and an
+    // emoji is 4.
+    let mut name = String::new();
+    for c in cleaned.trim().chars().take(80) {
+        if name.len() + c.len_utf8() > 200 {
+            break;
+        }
+        name.push(c);
+    }
     while name.ends_with(['.', ' ']) {
         name.pop();
     }

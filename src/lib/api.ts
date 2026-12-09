@@ -232,6 +232,8 @@ export interface BackupReport {
   file: BackupFile;
   objects: number;
   blobs: number;
+  /** Records already damaged in the vault, copied as they are. */
+  damaged: number;
 }
 
 export interface BackupConfig {

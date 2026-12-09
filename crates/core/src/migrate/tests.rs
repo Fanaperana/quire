@@ -68,7 +68,7 @@ fn a_vault_from_the_first_format_opens_with_everything_in_it() {
     // It still takes edits, backs up and exports.
     let acme = v.state().unwrap().pages.values().find(|p| p.title == "Acme Ltd").unwrap().id.clone();
     apply(&v, Change::UpdatePage { id: acme.clone(), patch: serde_json::from_value(json!({ "title": "Acme Limited" })).unwrap() }).unwrap();
-    crate::backup::write(&v, &d.path().join("b")).unwrap();
+    crate::backup::write(&v, &d.path().join("b"), crate::backup::Kind::Once).unwrap();
     let r = crate::export::export_vault(&v, &d.path().join("e")).unwrap();
     assert_eq!((r.pages, r.databases, r.files), (4, 1, 1));
     drop(v);

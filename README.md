@@ -186,7 +186,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-95 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+101 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
 files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
 the task by its text), version history (sessions, agents, restore branches, thinning, database
 restore with moved and re-trashed rows, no plaintext, erase on purge), search (the query
@@ -232,6 +232,8 @@ docs/manual     the user manual, with screenshots
   searchable after the next unlock. Printing uses the web view's print dialog: tested on Windows
   only.
 - Files other than images and PDFs export only.
+- A backup holds the write lock while it copies the vault, so edits wait for it: 0.9 s for 12,016
+  records, longer for a vault with many large attachments.
 - Built and hand-tested on Windows 11 only; CI builds and tests on Windows and Linux. macOS and
   Linux are not tested by hand yet.
 

@@ -147,6 +147,12 @@ impl Vault {
         Ok(())
     }
 
+    /// File names of the records that could not be opened at the last load.
+    pub(crate) fn unreadable_names(&self) -> std::collections::BTreeSet<String> {
+        let w = self.warnings.lock().map(|w| w.clone()).unwrap_or_default();
+        w.iter().filter_map(|w| w.strip_prefix("could not open ")?.split(':').next().map(String::from)).collect()
+    }
+
     /// Some object files could not be opened at the last load (damaged, or from a newer app).
     pub(crate) fn has_unreadable_objects(&self) -> bool {
         self.warnings.lock().map(|w| !w.is_empty()).unwrap_or(true)

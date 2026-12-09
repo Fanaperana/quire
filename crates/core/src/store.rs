@@ -40,8 +40,8 @@ impl ObjectStore {
     /// Decrypt an object file. `name` is its file name; the id inside must hash to it.
     pub fn open(&self, name: &str, data: &[u8]) -> Result<Object> {
         let plain = crypto::open_blob(&self.enc, name, data)?;
-        let raw: serde_json::Value = serde_json::from_slice(&plain).map_err(|e| Error::Corrupt(format!("object {name}: {e}")))?;
-        let obj: Object = serde_json::from_value(crate::migrate::upgrade(raw, name)?).map_err(|e| Error::Corrupt(format!("object {name}: {e}")))?;
+        let raw: serde_json::Value = serde_json::from_slice(&plain).map_err(|e| shape_error(name, &e))?;
+        let obj: Object = serde_json::from_value(crate::migrate::upgrade(raw, name)?).map_err(|e| shape_error(name, &e))?;
         if self.name_for(obj.id()) != name {
             return Err(Error::Corrupt(format!("object {name} holds another id")));
         }
@@ -73,6 +73,12 @@ impl ObjectStore {
         }
         (out, bad)
     }
+}
+
+/// A record that decrypts but does not parse. serde's message can quote a value from the record
+/// (page text), so only its kind and place are kept.
+fn shape_error(name: &str, e: &serde_json::Error) -> Error {
+    Error::Corrupt(format!("object {name}: {:?} error at line {} column {}", e.classify(), e.line(), e.column()))
 }
 
 /// Write to a uniquely named temp file, flush it to the disk, then rename over the target. A

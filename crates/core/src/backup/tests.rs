@@ -18,7 +18,7 @@ fn a_backup_restores_into_a_vault_that_unlocks_with_the_same_passphrase() {
     let p = page(&v, "Invoices", "secret body");
     apply(&v, Change::AddAsset { name: "a.pdf".into(), mime: "application/pdf".into(), page: Some(p.clone()), bytes: b"PDF".to_vec() }).unwrap();
 
-    let r = write(&v, &d.path().join("backups")).unwrap();
+    let r = write(&v, &d.path().join("backups"), Kind::Once).unwrap();
     assert!(r.objects >= 2 && r.blobs == 1, "{r:?}");
     assert!(r.file.path.ends_with(EXT));
     let raw = std::fs::read(&r.file.path).unwrap();
@@ -41,14 +41,15 @@ fn a_damaged_record_fails_the_check_and_no_backup_is_kept() {
     let rel = v.objects.rel_path(&p);
     std::fs::write(v.dir().join(rel), b"garbage").unwrap();
     let dir = d.path().join("backups");
-    assert!(write(&v, &dir).is_err());
+    assert!(write(&v, &dir, Kind::Once).is_err());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "no partial or failed file is left");
 }
 
 #[test]
 fn backups_never_go_inside_the_vault() {
     let (_d, v) = test_vault();
-    assert!(write(&v, &v.dir().join("b")).is_err());
+    assert!(write(&v, &v.dir().join("b"), Kind::Once).is_err());
+    assert!(!v.dir().join("b").exists(), "a refused folder is not made");
     assert!(set_config(&v, &BackupConfig { dir: Some(v.dir().join("x").display().to_string()), keep: 3 }).is_err());
 }
 
@@ -94,7 +95,70 @@ fn automatic_backups_run_once_a_day_and_keep_the_newest() {
     assert!(kept[0].at > kept[1].at, "newest first");
     // Another vault's backups in the same folder are not touched.
     let (_d2, other) = test_vault();
-    write(&other, &dir).unwrap();
+    write(&other, &dir, Kind::Auto).unwrap();
     prune(&v, &dir, 1).unwrap();
     assert_eq!(list(&other, &dir).len(), 1);
+}
+
+#[test]
+fn pruning_never_deletes_backups_made_by_hand_or_by_a_restored_copy() {
+    let (d, v) = test_vault();
+    page(&v, "A", "x");
+    let dir = d.path().join("auto");
+    let by_hand = write(&v, &dir, Kind::Once).unwrap();
+    // A restored copy has the same vault id, but its own device id.
+    let copy_dir = d.path().join("copy");
+    restore(Path::new(&by_hand.file.path), &copy_dir).unwrap();
+    let copy = Vault::unlock(&copy_dir, "test passphrase", false).unwrap();
+    assert_eq!(copy.id(), v.id());
+    crate::test_clock::advance(5);
+    let copy_auto = write(&copy, &dir, Kind::Auto).unwrap();
+    for _ in 0..3 {
+        crate::test_clock::advance(INTERVAL_SECS);
+        write(&v, &dir, Kind::Auto).unwrap();
+    }
+    assert_eq!(prune(&v, &dir, 1).unwrap(), 2);
+    assert!(Path::new(&by_hand.file.path).exists(), "a backup made by hand stays");
+    assert!(Path::new(&copy_auto.file.path).exists(), "the restored copy's backups stay");
+    assert_eq!(list(&v, &dir).len(), 1);
+}
+
+#[test]
+fn a_record_damaged_before_unlock_is_copied_as_is_and_counted() {
+    let (d, v) = test_vault();
+    let p = page(&v, "A", "x");
+    page(&v, "B", "y");
+    let dir = v.dir().to_path_buf();
+    drop(v);
+    let v = Vault::unlock(&dir, "test passphrase", false).unwrap();
+    let real = v.objects.rel_path(&p);
+    drop(v);
+    std::fs::write(dir.join(&real), b"garbage").unwrap();
+    let v = Vault::unlock(&dir, "test passphrase", false).unwrap();
+    assert_eq!(v.unreadable_names().len(), 1);
+    let r = write(&v, &d.path().join("b"), Kind::Once).unwrap();
+    assert_eq!(r.damaged, 1);
+}
+
+#[test]
+fn a_backup_missing_a_file_the_vault_holds_is_not_kept() {
+    let (d, v) = test_vault();
+    let p = page(&v, "A", "x");
+    let a = apply(&v, Change::AddAsset { name: "a.bin".into(), mime: "x".into(), page: Some(p), bytes: b"bytes".to_vec() }).unwrap()["id"].as_str().unwrap().to_string();
+    let blob = v.state().unwrap().assets[&a].blob.clone();
+    v.blobs.delete(&blob).unwrap();
+    let dir = d.path().join("b");
+    assert!(write(&v, &dir, Kind::Once).is_err());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
+fn a_backup_dated_in_the_future_does_not_stop_daily_backups() {
+    let (d, v) = test_vault();
+    let dir = d.path().join("auto");
+    set_config(&v, &BackupConfig { dir: Some(dir.display().to_string()), keep: 5 }).unwrap();
+    crate::test_clock::advance(30 * INTERVAL_SECS);
+    write(&v, &dir, Kind::Auto).unwrap();
+    crate::test_clock::advance(-30 * INTERVAL_SECS);
+    assert!(due(&v).is_some());
 }

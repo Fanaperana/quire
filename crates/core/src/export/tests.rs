@@ -115,3 +115,23 @@ fn a_file_whose_bytes_are_missing_is_reported_by_id_and_the_rest_exports() {
     let r = export_vault(&v, &d.path().join("e")).unwrap();
     assert_eq!((r.pages, r.files, r.failed), (1, 0, vec![a]));
 }
+
+#[test]
+fn an_unclosed_link_does_not_stop_later_links_and_brackets_in_labels_are_escaped() {
+    let (d, v) = test_vault();
+    let p = page(&v, None, "P", "");
+    let a = attach(&v, &p, "x.png", b"X");
+    let target = page(&v, None, "T", "");
+    apply(&v, Change::UpdatePage { id: p.clone(), patch: serde_json::from_value(json!({ "body": format!("open [[ here ![i](asset:{a}) and [[page:{target}|see [draft]]") })).unwrap() }).unwrap();
+    let out = d.path().join("e");
+    export_vault(&v, &out).unwrap();
+    let md = read(&out, "P.md");
+    assert!(md.contains("open [[ here ![i](_files/x.png)"), "{md}");
+    assert!(md.contains(r"and [see \[draft](T.md)"), "{md}");
+}
+
+#[test]
+fn long_emoji_titles_fit_every_file_system() {
+    let name = safe_name(&"📦".repeat(80));
+    assert!(name.len() <= 200 && name.chars().all(|c| c == '📦'));
+}

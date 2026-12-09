@@ -58,7 +58,7 @@ pub async fn backup_now(st: State<'_, AppState>, dir: Option<String>) -> Res<Bac
         let cfg = backup::config(&v);
         let auto = dir.is_none();
         let target = dir.or(cfg.dir).ok_or_else(|| quire_core::Error::Invalid("choose a folder for backups first".into()))?;
-        let report = backup::write(&v, Path::new(&target))?;
+        let report = backup::write(&v, Path::new(&target), if auto { backup::Kind::Auto } else { backup::Kind::Once })?;
         if auto {
             backup::prune(&v, Path::new(&target), cfg.keep)?;
         }
