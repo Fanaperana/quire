@@ -38,16 +38,7 @@ impl KeyFile {
         let wrapped = crypto::seal(&kdf.derive(passphrase.as_bytes())?, &dek.0, WRAP_AAD);
         let rk = crypto::normalize_recovery_key(&recovery_key);
         let recovery = crypto::seal(&recovery_kdf.derive(rk.as_bytes())?, &dek.0, WRAP_AAD);
-        let keyfile = KeyFile {
-            format: 1,
-            id: uuid::Uuid::new_v4().to_string(),
-            name: name.trim().to_string(),
-            created_at: crate::now(),
-            kdf,
-            wrapped,
-            recovery_kdf,
-            recovery,
-        };
+        let keyfile = KeyFile { format: 1, id: uuid::Uuid::new_v4().to_string(), name: name.trim().to_string(), created_at: crate::now(), kdf, wrapped, recovery_kdf, recovery };
         Ok(NewVault { keyfile, dek, recovery_key })
     }
 

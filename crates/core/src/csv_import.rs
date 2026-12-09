@@ -91,7 +91,13 @@ pub fn parse_date(s: &str) -> Option<String> {
     let parts: Vec<&str> = d.split(['-', '/', '.']).collect();
     let [a, b, c] = parts.as_slice() else { return None };
     let num = |x: &str| x.parse::<u32>().ok();
-    let (y, m, dd) = if a.len() == 4 { (num(a)?, num(b)?, num(c)?) } else if c.len() == 4 { (num(c)?, num(b)?, num(a)?) } else { return None };
+    let (y, m, dd) = if a.len() == 4 {
+        (num(a)?, num(b)?, num(c)?)
+    } else if c.len() == 4 {
+        (num(c)?, num(b)?, num(a)?)
+    } else {
+        return None;
+    };
     if !(1..=12).contains(&m) || !(1..=31).contains(&dd) || !(1000..=9999).contains(&y) {
         return None;
     }
@@ -104,7 +110,13 @@ pub fn parse_date(s: &str) -> Option<String> {
 fn parse_number(s: &str) -> Option<f64> {
     let t = s.trim().replace(['_', ' '], "");
     // "1,234.5" → 1234.5; a single comma with no dot is a decimal comma ("3,5").
-    let t = if t.contains('.') { t.replace(',', "") } else if t.matches(',').count() == 1 { t.replace(',', ".") } else { t.replace(',', "") };
+    let t = if t.contains('.') {
+        t.replace(',', "")
+    } else if t.matches(',').count() == 1 {
+        t.replace(',', ".")
+    } else {
+        t.replace(',', "")
+    };
     let t = t.trim_start_matches(['$', '€', '£']).trim_end_matches('%');
     t.parse::<f64>().ok().filter(|n| n.is_finite())
 }

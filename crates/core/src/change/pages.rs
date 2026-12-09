@@ -7,8 +7,8 @@ use crate::model::{Object, Page, PagePatch};
 use crate::vault::Vault;
 
 use super::Out;
-use super::versions::*;
 use super::ops::purge_assets_of;
+use super::versions::*;
 use super::write::*;
 
 pub(super) fn update_page(v: &Vault, by: Option<&str>, id: String, patch: PagePatch) -> Result<Out> {
@@ -112,7 +112,18 @@ pub(super) fn purge_page(v: &Vault, id: String) -> Result<Out> {
     }
     for pid in &ids {
         let old = page(v, pid)?;
-        let mut t = Page { id: old.id.clone(), parent: old.parent.clone(), title: String::new(), created_at: old.created_at.clone(), updated_at: String::new(), deleted_at: old.deleted_at.clone(), purged: true, rev: old.rev, device: String::new(), ..Default::default() };
+        let mut t = Page {
+            id: old.id.clone(),
+            parent: old.parent.clone(),
+            title: String::new(),
+            created_at: old.created_at.clone(),
+            updated_at: String::new(),
+            deleted_at: old.deleted_at.clone(),
+            purged: true,
+            rev: old.rev,
+            device: String::new(),
+            ..Default::default()
+        };
         touch(v, &mut t);
         save(v, Object::Page(t))?;
         purge_assets_of(v, pid)?;

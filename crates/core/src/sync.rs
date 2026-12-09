@@ -434,7 +434,17 @@ fn merge(v: &Vault, remote: &dyn Remote, path: &str, report: &mut Report) -> Res
         && (w.body != l.body || w.title != l.title)
     {
         let now = crate::now();
-        let copy = Page { id: crate::new_id(), title: format!("{} (conflict copy)", l.title), order: w.order + 0.5, favorite: false, created_at: now.clone(), updated_at: now, rev: 1, device: v.device().to_string(), ..l.clone() };
+        let copy = Page {
+            id: crate::new_id(),
+            title: format!("{} (conflict copy)", l.title),
+            order: w.order + 0.5,
+            favorite: false,
+            created_at: now.clone(),
+            updated_at: now,
+            rev: 1,
+            device: v.device().to_string(),
+            ..l.clone()
+        };
         v.objects.put(&Object::Page(copy.clone()))?;
         v.state_mut()?.insert(Object::Page(copy));
         report.conflicts += 1;
@@ -487,7 +497,10 @@ mod tests {
     use crate::vault::test_vault;
 
     fn mk(v: &Vault, title: &str, body: &str) -> String {
-        apply(v, Change::CreatePage { parent: None, kind: PageKind::Page, title: title.into(), icon: None, body: body.into(), props: Map::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string()
+        apply(v, Change::CreatePage { parent: None, kind: PageKind::Page, title: title.into(), icon: None, body: body.into(), props: Map::new(), schema: vec![] }).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 
     fn body(v: &Vault, id: &str) -> String {

@@ -12,13 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use quire_core::Vault;
 use quire_core::change::{self, AuditEntry, Change};
 use quire_core::model::Page;
 use quire_core::query::{self, Hit, PageSummary};
 use quire_core::sync::{self, HttpRemote, RemoteConfig, Report};
 use quire_core::tasks::Task;
 use quire_core::vault::{self, VaultInfo};
-use quire_core::Vault;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -661,7 +661,10 @@ fn start_timers(app: AppHandle) {
 /// A first page so a new vault is not empty, showing what the editor can do.
 fn seed_welcome(v: &Vault) {
     let body = include_str!("welcome.md");
-    let _ = change::apply(v, Change::CreatePage { parent: None, kind: Default::default(), title: "Welcome to Quire".into(), icon: Some("sparkles".into()), body: body.into(), props: Default::default(), schema: vec![] });
+    let _ = change::apply(
+        v,
+        Change::CreatePage { parent: None, kind: Default::default(), title: "Welcome to Quire".into(), icon: Some("sparkles".into()), body: body.into(), props: Default::default(), schema: vec![] },
+    );
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

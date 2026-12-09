@@ -32,7 +32,18 @@ pub(super) fn retag(v: &Vault, from: &str, to: Option<&str>, by: Option<&str>) -
 pub(super) fn duplicate(v: &Vault, src: &Page, parent: Option<String>, top: bool) -> Result<String> {
     let now = crate::now();
     let order = if top { src.order + 0.5 } else { src.order };
-    let copy = Page { id: crate::new_id(), parent, title: if top { format!("{} (copy)", src.title) } else { src.title.clone() }, order, favorite: false, created_at: now.clone(), updated_at: now, rev: 1, device: v.device().to_string(), ..src.clone() };
+    let copy = Page {
+        id: crate::new_id(),
+        parent,
+        title: if top { format!("{} (copy)", src.title) } else { src.title.clone() },
+        order,
+        favorite: false,
+        created_at: now.clone(),
+        updated_at: now,
+        rev: 1,
+        device: v.device().to_string(),
+        ..src.clone()
+    };
     let new_id = copy.id.clone();
     save(v, Object::Page(copy))?;
     let kids: Vec<Page> = v.state()?.pages.values().filter(|c| c.parent.as_deref() == Some(src.id.as_str()) && c.deleted_at.is_none() && !c.purged).cloned().collect();

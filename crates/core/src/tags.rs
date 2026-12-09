@@ -10,15 +10,8 @@ pub const MAX_LEN: usize = 40;
 
 /// `"#Q1 Launch "` → `"q1-launch"`. Letters, digits, `-`, `_` and `/` only.
 pub fn normalize(tag: &str) -> Result<String> {
-    let t: String = tag
-        .trim()
-        .trim_start_matches('#')
-        .trim()
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_whitespace() { '-' } else { c })
-        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '/'))
-        .collect();
+    let t: String =
+        tag.trim().trim_start_matches('#').trim().to_lowercase().chars().map(|c| if c.is_whitespace() { '-' } else { c }).filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '/')).collect();
     let t = t.trim_matches(|c| c == '-' || c == '/').to_string();
     if t.is_empty() {
         return Err(Error::Invalid(format!("\"{}\" is not a tag: use letters, digits, - _ or /", tag.trim())));
@@ -82,7 +75,12 @@ mod tests {
     #[test]
     fn set_rename_merge_remove_and_count() {
         let (_d, v) = test_vault();
-        let mk = |t: &str| apply(&v, Change::CreatePage { parent: None, kind: PageKind::Page, title: t.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+        let mk = |t: &str| {
+            apply(&v, Change::CreatePage { parent: None, kind: PageKind::Page, title: t.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
         let a = mk("A");
         let b = mk("B");
         let tag = |id: &str, t: &[&str]| apply(&v, Change::UpdatePage { id: id.into(), patch: PagePatch { tags: Some(t.iter().map(|s| s.to_string()).collect()), ..Default::default() } });

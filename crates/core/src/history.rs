@@ -151,7 +151,13 @@ pub struct HistoryStore {
 
 impl HistoryStore {
     pub fn new(vault_dir: &Path, dek: &Key) -> Self {
-        HistoryStore { root: vault_dir.join(DIR), enc: dek.derive("quire 2026 history encryption"), name: dek.derive("quire 2026 history names"), cache: Default::default(), authors: Default::default() }
+        HistoryStore {
+            root: vault_dir.join(DIR),
+            enc: dek.derive("quire 2026 history encryption"),
+            name: dek.derive("quire 2026 history names"),
+            cache: Default::default(),
+            authors: Default::default(),
+        }
     }
 
     fn file(&self, key: &str) -> (String, PathBuf) {
@@ -436,7 +442,10 @@ mod tests {
     use crate::vault::test_vault;
 
     fn create(v: &crate::Vault, parent: Option<&str>, kind: PageKind, title: &str, body: &str) -> String {
-        apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string()
+        apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 
     fn set_body(v: &crate::Vault, id: &str, body: &str) {

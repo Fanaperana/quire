@@ -6,9 +6,9 @@ use crate::error::{Error, Result};
 use crate::model::{Object, Page};
 use crate::vault::Vault;
 
-use super::{Out, RowInput};
 use super::versions::*;
 use super::write::*;
+use super::{Out, RowInput};
 
 pub(super) fn update_rows(v: &Vault, by: Option<&str>, database: String, rows: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Value>>) -> Result<Out> {
     live_database(v, &database)?;
@@ -47,7 +47,18 @@ pub(super) fn import_rows(v: &Vault, database: String, rows: Vec<RowInput>) -> R
     let n = rows.len();
     let mut pages = Vec::with_capacity(n);
     for r in rows {
-        pages.push(Object::Page(Page { id: crate::new_id(), parent: Some(database.clone()), title: r.title.trim().to_string(), props: r.props.into_iter().filter(|(_, val)| !val.is_null()).collect(), order, created_at: now.clone(), updated_at: now.clone(), rev: 1, device: v.device().to_string(), ..Default::default() }));
+        pages.push(Object::Page(Page {
+            id: crate::new_id(),
+            parent: Some(database.clone()),
+            title: r.title.trim().to_string(),
+            props: r.props.into_iter().filter(|(_, val)| !val.is_null()).collect(),
+            order,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+            rev: 1,
+            device: v.device().to_string(),
+            ..Default::default()
+        }));
         order += 1.0;
     }
     save_many(v, pages)?;

@@ -70,7 +70,12 @@ fn main() {
 
     // Databases with Status + Date columns, so their rows are tasks too.
     let schema = vec![
-        PropDef { id: "status".into(), name: "Status".into(), kind: PropKind::Status, options: ["Not started", "In progress", "Done"].iter().map(|n| SelectOption { name: (*n).into(), color: "gray".into() }).collect() },
+        PropDef {
+            id: "status".into(),
+            name: "Status".into(),
+            kind: PropKind::Status,
+            options: ["Not started", "In progress", "Done"].iter().map(|n| SelectOption { name: (*n).into(), color: "gray".into() }).collect(),
+        },
         PropDef { id: "due".into(), name: "Due".into(), kind: PropKind::Date, options: vec![] },
         PropDef { id: "amount".into(), name: "Amount".into(), kind: PropKind::Number, options: vec![] },
     ];
@@ -78,7 +83,14 @@ fn main() {
     for (d, home) in ids.iter().take(5).enumerate() {
         let db = create(&v, Some(home.clone()), PageKind::Database, format!("Database {d}"), String::new(), schema.clone());
         let rows: Vec<RowInput> = (0..n_rows)
-            .map(|r| RowInput { title: format!("Row {r} of db {d}"), props: BTreeMap::from([("status".into(), json!(["Not started", "In progress", "Done"][r % 3])), ("due".into(), json!(format!("2026-12-{:02}", 1 + r % 28))), ("amount".into(), json!(r as f64 * 1.5))]) })
+            .map(|r| RowInput {
+                title: format!("Row {r} of db {d}"),
+                props: BTreeMap::from([
+                    ("status".into(), json!(["Not started", "In progress", "Done"][r % 3])),
+                    ("due".into(), json!(format!("2026-12-{:02}", 1 + r % 28))),
+                    ("amount".into(), json!(r as f64 * 1.5)),
+                ]),
+            })
             .collect();
         let label = format!("import {n_rows} rows (one change)");
         time(&label, 1, || apply(&v, Change::ImportRows { database: db.clone(), rows: rows.clone() }).expect("import"));

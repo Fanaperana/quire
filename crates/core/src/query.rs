@@ -224,12 +224,8 @@ pub fn backlinks(st: &State, id: &str) -> Vec<PageSummary> {
     let by_id = format!("[[page:{id}");
     let by_title = format!("[[{}]]", target.title);
     let k = Kids::of(st);
-    let mut v: Vec<PageSummary> = st
-        .pages
-        .values()
-        .filter(|p| p.id != id && visible(st, p) && (p.body.contains(&by_id) || (!target.title.is_empty() && p.body.contains(&by_title))))
-        .map(|p| summary(&k, p))
-        .collect();
+    let mut v: Vec<PageSummary> =
+        st.pages.values().filter(|p| p.id != id && visible(st, p) && (p.body.contains(&by_id) || (!target.title.is_empty() && p.body.contains(&by_title)))).map(|p| summary(&k, p)).collect();
     v.sort_by(|a, b| a.title.cmp(&b.title));
     v
 }
@@ -249,7 +245,17 @@ pub fn all_tasks(st: &State) -> Vec<Task> {
             if let (Some(_), Some(col), Some(due)) = (status_col, date_col, due) {
                 let done = status.is_some_and(|s| s.eq_ignore_ascii_case("done") || status_col.and_then(|c| c.options.last()).is_some_and(|o| o.name == s));
                 let prio = db.schema.iter().find(|c| c.name.eq_ignore_ascii_case("priority")).and_then(|c| p.props.get(&c.id)).and_then(Value::as_str).map(str::to_lowercase);
-                out.push(Task { page: p.id.clone(), page_title: db.title.clone(), line: None, text: p.title.clone(), done, due: Some(due.chars().take(10).collect()), priority: prio, tags: vec![], date_prop: Some(col.id.clone()) });
+                out.push(Task {
+                    page: p.id.clone(),
+                    page_title: db.title.clone(),
+                    line: None,
+                    text: p.title.clone(),
+                    done,
+                    due: Some(due.chars().take(10).collect()),
+                    priority: prio,
+                    tags: vec![],
+                    date_prop: Some(col.id.clone()),
+                });
             }
         }
     }
@@ -266,7 +272,10 @@ mod tests {
     use crate::vault::test_vault;
 
     fn mk(v: &crate::Vault, parent: Option<&str>, kind: PageKind, title: &str, body: &str) -> String {
-        apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string()
+        apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 
     #[test]
@@ -291,9 +300,15 @@ mod tests {
     fn snippets_read_plainly() {
         assert_eq!(snippet("- [ ] Call [[page:ab12|Bank]] now", "call"), "Call Bank now");
         assert_eq!(snippet("## See [[Plans]] and [[x", "see"), "See Plans and [[x");
-        assert_eq!(snippet("{% callout type=\"note\" %}
+        assert_eq!(
+            snippet(
+                "{% callout type=\"note\" %}
 Go/no-go check
-{% /callout %}", ""), "Go/no-go check");
+{% /callout %}",
+                ""
+            ),
+            "Go/no-go check"
+        );
     }
 
     #[test]
@@ -319,7 +334,10 @@ Go/no-go check
 
         // A database with a date but no Status column (imported records) adds no tasks.
         let schema = vec![crate::model::PropDef { id: "on".into(), name: "Ordered on".into(), kind: PropKind::Date, options: vec![] }];
-        let orders = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Orders".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema }).unwrap()["id"].as_str().unwrap().to_string();
+        let orders = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Orders".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema }).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let props = BTreeMap::from([("on".to_string(), serde_json::json!("2026-12-01"))]);
         apply(&v, Change::CreatePage { parent: Some(orders), kind: PageKind::Page, title: "ORD-1".into(), icon: None, body: String::new(), props, schema: vec![] }).unwrap();
         assert_eq!(all_tasks(&v.state().unwrap()).len(), 1);

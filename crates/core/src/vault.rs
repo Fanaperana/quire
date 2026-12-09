@@ -119,7 +119,18 @@ impl Vault {
         let blobs = BlobStore::new(dir, &dek);
         let history = HistoryStore::new(dir, &dek);
         let device = device_id(dir)?;
-        let vault = Vault { dir: dir.to_path_buf(), keyfile: Mutex::new(keyfile), dek, objects, blobs, history, device, state: RwLock::new(State::default()), warnings: Mutex::new(Vec::new()), writer: Mutex::new(()) };
+        let vault = Vault {
+            dir: dir.to_path_buf(),
+            keyfile: Mutex::new(keyfile),
+            dek,
+            objects,
+            blobs,
+            history,
+            device,
+            state: RwLock::new(State::default()),
+            warnings: Mutex::new(Vec::new()),
+            writer: Mutex::new(()),
+        };
         vault.reload()?;
         Ok(vault)
     }

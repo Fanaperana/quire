@@ -14,15 +14,15 @@ mod audit;
 mod ops;
 mod pages;
 mod rows;
-mod versions;
-mod write;
 #[cfg(test)]
 mod tests;
+mod versions;
+mod write;
 
 pub use audit::{AuditEntry, audit, audit_by, recent_audit};
-pub use write::default_schema;
 use ops::*;
 use versions::*;
+pub use write::default_schema;
 use write::*;
 
 /// What a change reports: the id it acted on (for the audit log) and its result.
@@ -178,7 +178,27 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             let order = next_order(v, parent.as_deref())?;
             let schema = if kind == PageKind::Database && schema.is_empty() { default_schema() } else { schema };
             let now = crate::now();
-            let page = Page { id: crate::new_id(), parent, kind, title: title.trim().to_string(), icon, body, props, schema, view: Value::Null, order, favorite: false, tags: vec![], created_at: now.clone(), updated_at: now, content_at: None, deleted_at: None, purged: false, rev: 1, device: v.device().to_string() };
+            let page = Page {
+                id: crate::new_id(),
+                parent,
+                kind,
+                title: title.trim().to_string(),
+                icon,
+                body,
+                props,
+                schema,
+                view: Value::Null,
+                order,
+                favorite: false,
+                tags: vec![],
+                created_at: now.clone(),
+                updated_at: now,
+                content_at: None,
+                deleted_at: None,
+                purged: false,
+                rev: 1,
+                device: v.device().to_string(),
+            };
             let id = page.id.clone();
             save(v, Object::Page(page))?;
             (Some(id.clone()), json!({ "id": id }))

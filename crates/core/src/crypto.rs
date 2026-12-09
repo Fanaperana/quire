@@ -117,10 +117,7 @@ pub fn open(key: &Key, sealed: &Sealed, aad: &[u8]) -> Result<Zeroizing<Vec<u8>>
         return Err(Error::Corrupt("bad nonce length".into()));
     }
     let cipher = XChaCha20Poly1305::new((&key.0).into());
-    cipher
-        .decrypt(XNonce::from_slice(&sealed.nonce), Payload { msg: &sealed.ct, aad })
-        .map(Zeroizing::new)
-        .map_err(|_| Error::BadKey)
+    cipher.decrypt(XNonce::from_slice(&sealed.nonce), Payload { msg: &sealed.ct, aad }).map(Zeroizing::new).map_err(|_| Error::BadKey)
 }
 
 /// Blob layout on disk: `DSB1 | nonce(24) | ciphertext+tag`. The blob name is the AAD,
@@ -182,7 +179,6 @@ mod tests {
         ] {
             assert!(matches!(bad.derive(b"x"), Err(Error::Corrupt(_))), "{bad:?}");
         }
-
     }
 
     #[test]

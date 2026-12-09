@@ -87,7 +87,8 @@ fn load(v: &Vault) -> Result<Vec<TokenInfo>> {
 }
 
 fn save(v: &Vault, list: &[TokenInfo]) -> Result<()> {
-    let stored: Vec<serde_json::Value> = list.iter().map(|t| serde_json::json!({ "id": t.id, "name": t.name, "scope": t.scope, "created_at": t.created_at, "last_used": t.last_used, "hash": t.hash })).collect();
+    let stored: Vec<serde_json::Value> =
+        list.iter().map(|t| serde_json::json!({ "id": t.id, "name": t.name, "scope": t.scope, "created_at": t.created_at, "last_used": t.last_used, "hash": t.hash })).collect();
     write_atomic(&v.dir().join(LOCAL_DIR).join(FILE), &crypto::seal_blob(&v.local_key(), FILE, &serde_json::to_vec(&stored)?))
 }
 

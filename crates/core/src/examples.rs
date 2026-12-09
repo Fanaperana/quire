@@ -50,12 +50,34 @@ pub fn seed(v: &Vault) -> Result<String> {
     let db = page(v, Some(&hub), PageKind::Database, "Launch plan", "kanban:blue", "", BTreeMap::new(), schema)?;
     apply(v, Change::UpdatePage { id: db.clone(), patch: PagePatch { view: Some(json!({ "layout": "table" })), ..Default::default() } })?;
     let rows: [Row; 6] = [
-        ("Website refresh", "In progress", "High", 5, &["web"], "Ana", 5.0, format!("## Scope\nNew landing page, pricing and docs links.\n\n- [x] Wireframes @{}\n- [ ] Final copy @{} !high\n- [ ] Ship to production @{} #web", day(-6), day(2), day(5))),
+        (
+            "Website refresh",
+            "In progress",
+            "High",
+            5,
+            &["web"],
+            "Ana",
+            5.0,
+            format!("## Scope\nNew landing page, pricing and docs links.\n\n- [x] Wireframes @{}\n- [ ] Final copy @{} !high\n- [ ] Ship to production @{} #web", day(-6), day(2), day(5)),
+        ),
         ("Pricing page", "Blocked", "High", 3, &["web"], "Sam", 2.0, "Waiting for the final price list from finance.\n\n- [ ] Get prices from finance !high".into()),
         ("Press kit", "Not started", "Medium", 9, &["marketing"], "Lee", 3.0, format!("- [ ] Logo pack\n- [ ] Product photos @{} #marketing\n- [ ] One-page fact sheet", day(7))),
         ("Beta feedback survey", "Done", "Low", -4, &["research"], "Ana", 2.0, "Results: 42 answers, top request is CSV export.".into()),
         ("Support playbook", "Not started", "Low", 12, &["ops"], "Sam", 1.0, String::new()),
-        ("Launch day", "Not started", "High", 14, &["marketing", "web"], "Ana", 1.0, format!("{{% callout type=\"warning\" title=\"Go/no-go\" %}}\nCheck the dashboard at 9:00 before posting anything.\n{{% /callout %}}\n\n- [ ] Post the announcement @{} !high\n- [ ] Email the beta list @{}", day(14), day(14))),
+        (
+            "Launch day",
+            "Not started",
+            "High",
+            14,
+            &["marketing", "web"],
+            "Ana",
+            1.0,
+            format!(
+                "{{% callout type=\"warning\" title=\"Go/no-go\" %}}\nCheck the dashboard at 9:00 before posting anything.\n{{% /callout %}}\n\n- [ ] Post the announcement @{} !high\n- [ ] Email the beta list @{}",
+                day(14),
+                day(14)
+            ),
+        ),
     ];
     let mut row_ids = Vec::new();
     for (title, status, prio, due, tags, owner, effort, body) in rows {
@@ -67,11 +89,22 @@ pub fn seed(v: &Vault) -> Result<String> {
     let cal_schema = vec![
         PropDef { id: "publish".into(), name: "Publish on".into(), kind: PropKind::Date, options: vec![] },
         PropDef { id: "channel".into(), name: "Channel".into(), kind: PropKind::Select, options: vec![opt("Blog", "blue"), opt("Newsletter", "green"), opt("Social", "pink")] },
-        PropDef { id: "status".into(), name: "Status".into(), kind: PropKind::Status, options: vec![opt("Idea", "gray"), opt("Drafting", "amber"), opt("Scheduled", "blue"), opt("Published", "green")] },
+        PropDef {
+            id: "status".into(),
+            name: "Status".into(),
+            kind: PropKind::Status,
+            options: vec![opt("Idea", "gray"), opt("Drafting", "amber"), opt("Scheduled", "blue"), opt("Published", "green")],
+        },
     ];
     let cal = page(v, Some(&hub), PageKind::Database, "Content calendar", "calendar:pink", "", BTreeMap::new(), cal_schema)?;
     apply(v, Change::UpdatePage { id: cal.clone(), patch: PagePatch { view: Some(json!({ "layout": "calendar" })), ..Default::default() } })?;
-    for (title, d, ch, st) in [("Teaser post", -2, "Social", "Published"), ("Why we built it", 3, "Blog", "Drafting"), ("Launch newsletter", 14, "Newsletter", "Scheduled"), ("Customer story", 20, "Blog", "Idea"), ("Launch thread", 14, "Social", "Scheduled")] {
+    for (title, d, ch, st) in [
+        ("Teaser post", -2, "Social", "Published"),
+        ("Why we built it", 3, "Blog", "Drafting"),
+        ("Launch newsletter", 14, "Newsletter", "Scheduled"),
+        ("Customer story", 20, "Blog", "Idea"),
+        ("Launch thread", 14, "Social", "Scheduled"),
+    ] {
         page(v, Some(&cal), PageKind::Page, title, "pen-line", "", props(&[("publish", json!(day(d))), ("channel", json!(ch)), ("status", json!(st))]), vec![])?;
     }
 

@@ -482,7 +482,10 @@ mod tests {
     use crate::vault::test_vault;
 
     fn mk(v: &crate::Vault, parent: Option<&str>, kind: PageKind, title: &str, body: &str, tags: &[&str]) -> String {
-        let id = apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+        let id = apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         if !tags.is_empty() {
             apply(v, Change::UpdatePage { id: id.clone(), patch: PagePatch { tags: Some(tags.iter().map(|t| t.to_string()).collect()), ..Default::default() } }).unwrap();
         }
@@ -565,7 +568,14 @@ mod tests {
     #[test]
     fn task_search_with_tags_dates_and_fuzzy_words() {
         let (_d, v) = test_vault();
-        mk(&v, None, PageKind::Page, "Home", "- [ ] Pay rent @2026-12-20 #work\n- [ ] Pay rent again @2027-01-20 #work\n- [ ] Pay rent at home @2026-12-01\n- [x] Pay rent done @2026-12-02 #work", &[]);
+        mk(
+            &v,
+            None,
+            PageKind::Page,
+            "Home",
+            "- [ ] Pay rent @2026-12-20 #work\n- [ ] Pay rent again @2027-01-20 #work\n- [ ] Pay rent at home @2026-12-01\n- [x] Pay rent done @2026-12-02 #work",
+            &[],
+        );
         let st = v.state().unwrap();
         let found = |q: &str| run(&st, q, 20).tasks.into_iter().map(|h| h.task.text).collect::<Vec<_>>();
         assert_eq!(found("tag:work due:<2026-12-31 rnt"), vec!["Pay rent @2026-12-20 #work", "Pay rent done @2026-12-02 #work"]);

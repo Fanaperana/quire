@@ -14,7 +14,10 @@ fn vault() -> (tempfile::TempDir, Vault) {
 }
 
 fn mk(v: &Vault, parent: Option<&str>, kind: PageKind, title: &str, body: &str) -> String {
-    apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string()
+    apply(v, Change::CreatePage { parent: parent.map(String::from), kind, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 /// Call a tool; returns (is_error, parsed JSON or the error text).

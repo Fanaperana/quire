@@ -104,7 +104,12 @@ pub fn default_schema() -> Vec<PropDef> {
     use crate::model::{PropKind, SelectOption};
     let opt = |n: &str, c: &str| SelectOption { name: n.into(), color: c.into() };
     vec![
-        PropDef { id: "status".into(), name: "Status".into(), kind: PropKind::Status, options: vec![opt("Not started", "gray"), opt("In progress", "blue"), opt("Blocked", "red"), opt("Done", "green")] },
+        PropDef {
+            id: "status".into(),
+            name: "Status".into(),
+            kind: PropKind::Status,
+            options: vec![opt("Not started", "gray"), opt("In progress", "blue"), opt("Blocked", "red"), opt("Done", "green")],
+        },
         PropDef { id: "priority".into(), name: "Priority".into(), kind: PropKind::Select, options: vec![opt("High", "red"), opt("Medium", "amber"), opt("Low", "gray")] },
         PropDef { id: "due".into(), name: "Due".into(), kind: PropKind::Date, options: vec![] },
         PropDef { id: "tags".into(), name: "Tags".into(), kind: PropKind::MultiSelect, options: vec![] },

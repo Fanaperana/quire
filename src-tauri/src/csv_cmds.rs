@@ -36,7 +36,13 @@ pub async fn csv_preview(path: String) -> Res<Preview> {
     blocking(move || {
         let t = load(&path)?;
         let kinds = (0..t.headers.len()).map(|i| csv_import::infer(&column(&t, i))).collect();
-        Ok(Preview { kinds, sample: t.rows.iter().take(20).cloned().collect(), total: t.rows.len(), delimiter: if t.delimiter == '\t' { "tab".into() } else { t.delimiter.to_string() }, headers: t.headers })
+        Ok(Preview {
+            kinds,
+            sample: t.rows.iter().take(20).cloned().collect(),
+            total: t.rows.len(),
+            delimiter: if t.delimiter == '\t' { "tab".into() } else { t.delimiter.to_string() },
+            headers: t.headers,
+        })
     })
     .await
 }
@@ -61,7 +67,18 @@ pub async fn csv_import_new(st: State<'_, AppState>, path: String, parent: Optio
             schema.push(PropDef { id: id.clone(), name: h.clone(), kind, options });
             cols.push((i, id, kind));
         }
-        let created = change::apply(&v, Change::CreatePage { parent, kind: PageKind::Database, title: if title.trim().is_empty() { "Imported".into() } else { title }, icon: None, body: String::new(), props: BTreeMap::new(), schema })?;
+        let created = change::apply(
+            &v,
+            Change::CreatePage {
+                parent,
+                kind: PageKind::Database,
+                title: if title.trim().is_empty() { "Imported".into() } else { title },
+                icon: None,
+                body: String::new(),
+                props: BTreeMap::new(),
+                schema,
+            },
+        )?;
         let id = created["id"].as_str().unwrap_or_default().to_string();
         change::apply(&v, Change::UpdatePage { id: id.clone(), patch: PagePatch { view: Some(json!({ "layout": "table", "page_size": 20 })), ..Default::default() } })?;
         let rows = t

@@ -13,12 +13,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use quire_core::Vault;
 use quire_core::change::{self, Change};
 use quire_core::model::{Page, PageKind, PagePatch, PropDef, PropKind};
 use quire_core::query;
 use quire_core::tokens::{Scope, TokenInfo};
 use quire_core::vault::State as Index;
-use quire_core::Vault;
 use serde_json::{Value, json};
 
 /// The vault the server answers for. `None` while locked: every call then fails.
@@ -329,7 +329,15 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
                 None => scope.root.clone(),
             };
             let kind = if arg(a, "kind") == Some("database") { PageKind::Database } else { PageKind::Page };
-            let r = apply(Change::CreatePage { parent, kind, title: arg(a, "title").unwrap_or_default().into(), icon: None, body: a.get("body").and_then(Value::as_str).unwrap_or_default().into(), props: BTreeMap::new(), schema: vec![] })?;
+            let r = apply(Change::CreatePage {
+                parent,
+                kind,
+                title: arg(a, "title").unwrap_or_default().into(),
+                icon: None,
+                body: a.get("body").and_then(Value::as_str).unwrap_or_default().into(),
+                props: BTreeMap::new(),
+                schema: vec![],
+            })?;
             Ok(json!({ "id": r["id"], "created": true }))
         }
         "update_page" if scope.write => {
@@ -362,7 +370,15 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
             if let Some(schema) = schema {
                 apply(Change::UpdatePage { id: db.id.clone(), patch: PagePatch { schema: Some(schema), ..Default::default() } })?;
             }
-            let r = apply(Change::CreatePage { parent: Some(db.id), kind: PageKind::Page, title: arg(a, "title").unwrap_or_default().into(), icon: None, body: a.get("body").and_then(Value::as_str).unwrap_or_default().into(), props, schema: vec![] })?;
+            let r = apply(Change::CreatePage {
+                parent: Some(db.id),
+                kind: PageKind::Page,
+                title: arg(a, "title").unwrap_or_default().into(),
+                icon: None,
+                body: a.get("body").and_then(Value::as_str).unwrap_or_default().into(),
+                props,
+                schema: vec![],
+            })?;
             Ok(json!({ "id": r["id"], "created": true }))
         }
         "update_row" if scope.write => {

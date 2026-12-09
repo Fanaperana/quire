@@ -166,6 +166,7 @@ name), `trash_page`. The server answers only while the vault is unlocked.
 
 ```bash
 pnpm build            # the Rust shell embeds dist/, so build the UI first
+cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck

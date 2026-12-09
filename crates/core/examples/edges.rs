@@ -11,7 +11,10 @@ use quire_core::query;
 use quire_core::vault::Vault;
 
 fn create(v: &Vault, parent: Option<String>, title: &str, body: &str) -> String {
-    apply(v, Change::CreatePage { parent, kind: PageKind::Page, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).expect("create")["id"].as_str().expect("id").to_string()
+    apply(v, Change::CreatePage { parent, kind: PageKind::Page, title: title.into(), icon: None, body: body.into(), props: BTreeMap::new(), schema: vec![] }).expect("create")["id"]
+        .as_str()
+        .expect("id")
+        .to_string()
 }
 
 fn main() {

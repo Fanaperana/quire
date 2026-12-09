@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use quire_core::Vault;
 use quire_core::change::{Change, apply};
 use quire_core::model::{PageKind, PagePatch};
 use quire_core::sync::{HttpRemote, Remote, RemoteConfig, clone_into, sync};
-use quire_core::Vault;
 
 const TOKEN: &str = "test-token-0123456789-abcdef";
 
@@ -24,7 +24,11 @@ fn two_devices_sync_through_the_server_which_sees_only_ciphertext() {
     let (data, url) = start();
     let d = tempfile::tempdir().unwrap();
     let (a, _) = Vault::create_for_tests(&d.path().join("a"), "Work", "test passphrase").unwrap();
-    let id = apply(&a, Change::CreatePage { parent: None, kind: PageKind::Page, title: "Secret plan".into(), icon: None, body: "launch codes 0000".into(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+    let id = apply(&a, Change::CreatePage { parent: None, kind: PageKind::Page, title: "Secret plan".into(), icon: None, body: "launch codes 0000".into(), props: BTreeMap::new(), schema: vec![] })
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let cfg = RemoteConfig::Server { url: url.clone(), token: TOKEN.into() };
     let r = sync(&a, &cfg).unwrap();
     assert_eq!((r.pushed, r.skipped.len()), (2, 0), "{r:?}");

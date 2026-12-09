@@ -48,7 +48,8 @@ fn stale_task_line_finds_the_task_by_text() {
 }
 
 fn create(v: &Vault, parent: Option<&str>, title: &str) -> String {
-    let r = apply(v, Change::CreatePage { parent: parent.map(String::from), kind: PageKind::Page, title: title.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap();
+    let r =
+        apply(v, Change::CreatePage { parent: parent.map(String::from), kind: PageKind::Page, title: title.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap();
     r["id"].as_str().unwrap().to_string()
 }
 
@@ -99,7 +100,10 @@ fn trash_restore_purge_subtree() {
 #[test]
 fn update_rows_is_all_or_nothing() {
     let (_d, v) = test_vault();
-    let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+    let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let r1 = create(&v, Some(&db), "One");
     let other = create(&v, None, "Not a row");
     let rows = |ids: &[&str]| ids.iter().map(|id| (id.to_string(), BTreeMap::from([("status".to_string(), json!("Done"))]))).collect::<BTreeMap<_, _>>();
@@ -115,7 +119,10 @@ fn update_rows_is_all_or_nothing() {
 #[test]
 fn import_rows_appends_in_order() {
     let (_d, v) = test_vault();
-    let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+    let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     create(&v, Some(&db), "Existing");
     let rows = (0..3).map(|i| RowInput { title: format!("Row {i}"), props: BTreeMap::from([("due".to_string(), json!("2026-01-0{i}")), ("tags".to_string(), Value::Null)]) }).collect();
     assert_eq!(apply(&v, Change::ImportRows { database: db.clone(), rows }).unwrap()["rows"], 3);

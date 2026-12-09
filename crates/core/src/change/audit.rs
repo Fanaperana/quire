@@ -40,12 +40,5 @@ pub fn audit_by(v: &Vault, op: &str, target: Option<&str>, by: Option<&str>) -> 
 pub fn recent_audit(v: &Vault, n: usize) -> Result<Vec<AuditEntry>> {
     let text = std::fs::read_to_string(v.dir().join(LOCAL_DIR).join(AUDIT_FILE)).unwrap_or_default();
     let key = v.audit_key();
-    Ok(text
-        .lines()
-        .rev()
-        .filter_map(|l| hex::decode(l.trim()).ok())
-        .filter_map(|b| crypto::open_blob(&key, AUDIT_AAD, &b).ok())
-        .filter_map(|p| serde_json::from_slice(&p).ok())
-        .take(n)
-        .collect())
+    Ok(text.lines().rev().filter_map(|l| hex::decode(l.trim()).ok()).filter_map(|b| crypto::open_blob(&key, AUDIT_AAD, &b).ok()).filter_map(|p| serde_json::from_slice(&p).ok()).take(n).collect())
 }
