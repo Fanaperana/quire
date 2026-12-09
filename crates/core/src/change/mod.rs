@@ -133,6 +133,10 @@ pub enum Change {
     SetAssetText {
         asset: String,
         text: String,
+        /// The blob the text was read from. When the file has changed since (a save, a
+        /// restore), the text is old and is dropped.
+        #[serde(default)]
+        blob: Option<String>,
     },
     /// Replace an attachment's bytes (a filled-in or marked-up PDF). The old bytes stay as a
     /// version; only the newest [`MAX_ASSET_VERSIONS`] contents are kept.
@@ -278,7 +282,7 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
             (Some(database), json!({ "rows": n }))
         }
         Change::AddAsset { name, mime, page: pg, bytes } => assets::add(v, name, mime, pg, &bytes)?,
-        Change::SetAssetText { asset, text } => assets::set_text(v, asset, text)?,
+        Change::SetAssetText { asset, text, blob } => assets::set_text(v, asset, text, blob.as_deref())?,
         Change::UpdateAsset { asset, bytes } => assets::update(v, asset, &bytes)?,
         Change::RestoreAssetVersion { asset, blob } => assets::restore_version(v, asset, &blob)?,
     };

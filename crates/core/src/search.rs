@@ -673,7 +673,7 @@ mod tests {
     fn attach(v: &crate::Vault, page: &str, text: &str) -> String {
         let id =
             apply(v, Change::AddAsset { name: "w9.pdf".into(), mime: "application/pdf".into(), page: Some(page.into()), bytes: b"%PDF-1.7".to_vec() }).unwrap()["id"].as_str().unwrap().to_string();
-        apply(v, Change::SetAssetText { asset: id.clone(), text: text.into() }).unwrap();
+        apply(v, Change::SetAssetText { asset: id.clone(), text: text.into(), blob: None }).unwrap();
         id
     }
 

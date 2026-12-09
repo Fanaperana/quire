@@ -8,22 +8,30 @@ use tauri::State;
 
 use crate::{AppState, Res, blocking};
 
-/// Store the text read from an attachment.
+/// Store the text read from an attachment's bytes (`blob` names those bytes; text read from
+/// bytes that were replaced meanwhile is dropped).
 #[tauri::command]
-pub async fn asset_set_text(st: State<'_, AppState>, id: String, text: String) -> Res<()> {
+pub async fn asset_set_text(st: State<'_, AppState>, id: String, text: String, blob: String) -> Res<()> {
     let v = st.vault()?;
-    blocking(move || change::apply(&v, Change::SetAssetText { asset: id, text }).map(|_| ())).await
+    blocking(move || change::apply(&v, Change::SetAssetText { asset: id, text, blob: Some(blob) }).map(|_| ())).await
 }
 
-/// PDFs whose text was never read (added before this existed, or by an agent), oldest first.
+#[derive(Serialize)]
+pub struct Unread {
+    id: String,
+    blob: String,
+}
+
+/// PDFs whose text was never read (added before this existed, by an agent, or just saved),
+/// oldest first.
 #[tauri::command]
-pub async fn assets_without_text(st: State<'_, AppState>) -> Res<Vec<String>> {
+pub async fn assets_without_text(st: State<'_, AppState>) -> Res<Vec<Unread>> {
     let v = st.vault()?;
     blocking(move || {
         let s = v.state()?;
-        let mut out: Vec<(&str, &str)> = s.assets.values().filter(|a| !a.purged && a.text.is_none() && a.mime == "application/pdf").map(|a| (a.created_at.as_str(), a.id.as_str())).collect();
-        out.sort_unstable();
-        Ok(out.into_iter().map(|(_, id)| id.to_string()).collect())
+        let mut out: Vec<_> = s.assets.values().filter(|a| !a.purged && a.text.is_none() && a.mime == "application/pdf").collect();
+        out.sort_unstable_by(|a, b| a.created_at.cmp(&b.created_at));
+        Ok(out.into_iter().map(|a| Unread { id: a.id.clone(), blob: a.blob.clone() }).collect())
     })
     .await
 }

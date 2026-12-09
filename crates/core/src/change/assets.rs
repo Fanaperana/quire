@@ -29,8 +29,11 @@ pub(super) fn add(v: &Vault, name: String, mime: String, page: Option<String>, b
     Ok((Some(id.clone()), json!({ "id": id })))
 }
 
-pub(super) fn set_text(v: &Vault, id: String, text: String) -> Result<Out> {
+pub(super) fn set_text(v: &Vault, id: String, text: String, read_from: Option<&str>) -> Result<Out> {
     let mut a = live_asset(v, &id)?;
+    if read_from.is_some_and(|b| b != a.blob) {
+        return Ok((Some(id), Value::Null));
+    }
     let text: String = text.chars().take(MAX_TEXT_CHARS).collect();
     if a.text.as_deref() == Some(text.as_str()) {
         return Ok((Some(id), Value::Null));

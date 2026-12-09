@@ -374,6 +374,8 @@ struct AssetInfo {
     created_at: String,
     /// The file's text was read for search (the text itself stays in the core).
     has_text: bool,
+    /// The encrypted blob that holds the current bytes (a keyed hash, not secret).
+    blob: String,
 }
 
 #[tauri::command]
@@ -384,7 +386,16 @@ fn assets_list(st: State<AppState>, page: Option<String>) -> Res<Vec<AssetInfo>>
         .assets
         .values()
         .filter(|a| !a.purged && (page.is_none() || a.page == page))
-        .map(|a| AssetInfo { id: a.id.clone(), name: a.name.clone(), mime: a.mime.clone(), size: a.size, page: a.page.clone(), created_at: a.created_at.clone(), has_text: a.text.is_some() })
+        .map(|a| AssetInfo {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            mime: a.mime.clone(),
+            size: a.size,
+            page: a.page.clone(),
+            created_at: a.created_at.clone(),
+            has_text: a.text.is_some(),
+            blob: a.blob.clone(),
+        })
         .collect();
     out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(out)

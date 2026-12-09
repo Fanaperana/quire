@@ -184,6 +184,8 @@ export interface AssetInfo {
   created_at: string;
   /** The file's text was read for search. */
   has_text: boolean;
+  /** Names the current bytes; text read from them is stored against it. */
+  blob: string;
 }
 
 export interface AddedAsset {
@@ -313,9 +315,9 @@ export const api = {
   /** Decrypted bytes of an attachment, in memory. */
   assetBytes: (id: string) => invoke<ArrayBuffer>('asset_bytes', { id }),
   /** Store the text read from an attachment, for search. */
-  setAssetText: (id: string, text: string) => invoke<void>('asset_set_text', { id, text }),
+  setAssetText: (id: string, blob: string, text: string) => invoke<void>('asset_set_text', { id, blob, text }),
   /** PDFs whose text was never read. */
-  assetsWithoutText: () => invoke<string[]>('assets_without_text'),
+  assetsWithoutText: () => invoke<{ id: string; blob: string }[]>('assets_without_text'),
   /** Replace an attachment's bytes; the old bytes stay as a version. */
   updateAssetBytes: (id: string, bytes: Uint8Array) => invoke<void>('asset_update_bytes', bytes, { headers: { 'x-asset': id } }),
   assetVersions: (id: string) => invoke<{ current_at: string; versions: { blob: string; size: number; at: string }[] }>('asset_versions', { id }),

@@ -295,13 +295,18 @@ mod asset_versions {
         let (_d, v) = test_vault();
         let page = create(&v, None, "Forms");
         let id = add(&v, &page, b"blank form");
-        apply(&v, Change::SetAssetText { asset: id.clone(), text: "old text".into() }).unwrap();
+        apply(&v, Change::SetAssetText { asset: id.clone(), text: "old text".into(), blob: None }).unwrap();
         apply(&v, Change::UpdateAsset { asset: id.clone(), bytes: b"filled form".to_vec() }).unwrap();
         assert_eq!(bytes(&v, &id), b"filled form");
         let a = v.state().unwrap().assets[&id].clone();
         assert_eq!(a.versions.len(), 1);
         assert_eq!(a.size, 11);
         assert!(a.text.is_none(), "new bytes get their text read again");
+        // Regression (review): text read from the old bytes, stored after the save, was kept.
+        apply(&v, Change::SetAssetText { asset: id.clone(), text: "stale".into(), blob: Some(a.versions[0].blob.clone()) }).unwrap();
+        assert!(v.state().unwrap().assets[&id].text.is_none(), "text of replaced bytes is dropped");
+        apply(&v, Change::SetAssetText { asset: id.clone(), text: "fresh".into(), blob: Some(a.blob.clone()) }).unwrap();
+        assert_eq!(v.state().unwrap().assets[&id].text.as_deref(), Some("fresh"));
 
         apply(&v, Change::RestoreAssetVersion { asset: id.clone(), blob: a.versions[0].blob.clone() }).unwrap();
         assert_eq!(bytes(&v, &id), b"blank form");

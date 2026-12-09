@@ -118,7 +118,7 @@ export function PdfViewer({ asset, onClose, find: initialFind }: { asset: AssetI
         tools.current = { bus, viewer, links };
         setDoc(pdf);
         // A locked PDF is skipped by the background reader: read its text now that it is open.
-        if (!asset.has_text) void import('./pdf-text').then(async (m) => api.setAssetText(asset.id, await m.documentText(pdf))).catch(() => {});
+        if (!asset.has_text) void import('./pdf-text').then(async (m) => api.setAssetText(asset.id, asset.blob, await m.documentText(pdf))).catch(() => {});
       } catch (e) {
         if (live) setError(`This PDF could not be opened: ${message(e)}`);
       }
