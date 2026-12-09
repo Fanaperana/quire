@@ -1,0 +1,158 @@
+use super::*;
+use crate::vault::test_vault;
+
+/// Regression: saves ran unlocked, so parallel writers failed on a shared temp file and
+/// overwrote each other's fields (an agent writing while the user types).
+#[test]
+fn parallel_writers_lose_nothing() {
+    let (_d, v) = test_vault();
+    let v = std::sync::Arc::new(v);
+    let id = create(&v, None, "t0");
+    let (n, threads) = (40, 6);
+    let hs: Vec<_> = (0..threads)
+        .map(|t| {
+            let (v, id) = (v.clone(), id.clone());
+            std::thread::spawn(move || {
+                for i in 1..=n {
+                    let patch = if t % 2 == 0 { PagePatch { title: Some(format!("t{i}")), ..Default::default() } } else { PagePatch { body: Some(format!("b{i}")), ..Default::default() } };
+                    apply(&v, Change::UpdatePage { id: id.clone(), patch }).unwrap();
+                }
+            })
+        })
+        .collect();
+    for h in hs {
+        h.join().unwrap();
+    }
+    let p = v.state().unwrap().pages.get(&id).cloned().unwrap();
+    assert_eq!((p.rev, p.title.as_str(), p.body.as_str()), (1 + n as u64 * threads, format!("t{n}").as_str(), format!("b{n}").as_str()));
+    drop(v);
+    let tmp = walkdir::WalkDir::new(_d.path()).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+    assert_eq!(tmp, 0, "no temp files are left behind");
+}
+
+/// Regression: a stale line number ticked whichever task had moved onto that line.
+#[test]
+fn stale_task_line_finds_the_task_by_text() {
+    let (_d, v) = test_vault();
+    let id = create(&v, None, "Tasks");
+    apply(&v, Change::UpdatePage { id: id.clone(), patch: PagePatch { body: Some("- [ ] New first\n- [ ] Pay rent\n- [ ] Call bank".into()), ..Default::default() } }).unwrap();
+    // The caller saw "Call bank" on line 1, before a line was added above it.
+    apply(&v, Change::SetTask { page: id.clone(), line: 1, done: true, text: Some("Call bank".into()) }).unwrap();
+    apply(&v, Change::SetTaskDue { page: id.clone(), line: 0, due: Some("2026-12-31".into()), text: Some("Pay rent".into()) }).unwrap();
+    let body = v.state().unwrap().pages[&id].body.clone();
+    assert_eq!(body, "- [ ] New first\n- [ ] Pay rent @2026-12-31\n- [x] Call bank");
+    let gone = apply(&v, Change::SetTask { page: id.clone(), line: 2, done: false, text: Some("Walk the dog".into()) });
+    assert!(matches!(gone, Err(Error::Invalid(_))));
+    assert_eq!(v.state().unwrap().pages[&id].body, body, "a refused change leaves the text as it was");
+}
+
+fn create(v: &Vault, parent: Option<&str>, title: &str) -> String {
+    let r = apply(v, Change::CreatePage { parent: parent.map(String::from), kind: PageKind::Page, title: title.into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap();
+    r["id"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn create_update_persists_across_unlock() {
+    let (_d, v) = test_vault();
+    let id = create(&v, None, "  Plans ");
+    apply(&v, Change::UpdatePage { id: id.clone(), patch: PagePatch { body: Some("# Hello".into()), icon: Some(Some("rocket".into())), ..Default::default() } }).unwrap();
+    let dir = v.dir().to_path_buf();
+    drop(v);
+    let v = Vault::unlock(&dir, "test passphrase", false).unwrap();
+    let p = v.state().unwrap().pages.get(&id).cloned().unwrap();
+    assert_eq!((p.title.as_str(), p.body.as_str(), p.icon.as_deref(), p.rev), ("Plans", "# Hello", Some("rocket"), 2));
+    assert_eq!(recent_audit(&v, 10).unwrap().iter().map(|e| e.op.as_str()).collect::<Vec<_>>(), vec!["page.update", "page.create"]);
+}
+
+#[test]
+fn move_refuses_cycles_and_unknown_parents() {
+    let (_d, v) = test_vault();
+    let a = create(&v, None, "A");
+    let b = create(&v, Some(&a), "B");
+    let c = create(&v, Some(&b), "C");
+    assert!(matches!(apply(&v, Change::MovePage { id: a.clone(), parent: Some(c.clone()), order: 1.0 }), Err(Error::Invalid(_))));
+    assert!(matches!(apply(&v, Change::MovePage { id: a.clone(), parent: Some(a.clone()), order: 1.0 }), Err(Error::Invalid(_))));
+    assert!(matches!(apply(&v, Change::MovePage { id: a.clone(), parent: Some("nope".into()), order: 1.0 }), Err(Error::NotFound(_))));
+    apply(&v, Change::MovePage { id: c.clone(), parent: None, order: 9.0 }).unwrap();
+    assert_eq!(v.state().unwrap().pages[&c].parent, None);
+}
+
+#[test]
+fn trash_restore_purge_subtree() {
+    let (_d, v) = test_vault();
+    let a = create(&v, None, "A");
+    let b = create(&v, Some(&a), "B");
+    apply(&v, Change::AddAsset { name: "../../x.png".into(), mime: "image/png".into(), page: Some(b.clone()), bytes: vec![1, 2, 3] }).unwrap();
+    apply(&v, Change::TrashPage { id: a.clone() }).unwrap();
+    apply(&v, Change::RestorePage { id: a.clone() }).unwrap();
+    assert!(v.state().unwrap().pages[&a].deleted_at.is_none());
+    let r = apply(&v, Change::PurgePage { id: a.clone() }).unwrap();
+    assert_eq!(r["purged"], 2);
+    let st = v.state().unwrap();
+    assert!(st.pages[&a].purged && st.pages[&b].purged && st.pages[&b].body.is_empty() && st.pages[&a].title.is_empty());
+    assert!(st.assets.values().all(|x| x.purged && x.blob.is_empty()));
+    drop(st);
+    assert!(matches!(apply(&v, Change::RestorePage { id: a }), Err(Error::NotFound(_))));
+}
+
+#[test]
+fn update_rows_is_all_or_nothing() {
+    let (_d, v) = test_vault();
+    let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+    let r1 = create(&v, Some(&db), "One");
+    let other = create(&v, None, "Not a row");
+    let rows = |ids: &[&str]| ids.iter().map(|id| (id.to_string(), BTreeMap::from([("status".to_string(), json!("Done"))]))).collect::<BTreeMap<_, _>>();
+    assert!(apply(&v, Change::UpdateRows { database: db.clone(), rows: rows(&[&r1, &other]) }).is_err());
+    assert!(!v.state().unwrap().pages[&r1].props.contains_key("status"), "nothing changed");
+    assert_eq!(apply(&v, Change::UpdateRows { database: db.clone(), rows: rows(&[&r1]) }).unwrap()["rows"], 1);
+    assert_eq!(v.state().unwrap().pages[&r1].props["status"], "Done");
+    let clear = BTreeMap::from([(r1.clone(), BTreeMap::from([("status".to_string(), Value::Null)]))]);
+    apply(&v, Change::UpdateRows { database: db, rows: clear }).unwrap();
+    assert!(!v.state().unwrap().pages[&r1].props.contains_key("status"));
+}
+
+#[test]
+fn import_rows_appends_in_order() {
+    let (_d, v) = test_vault();
+    let db = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Db".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap()["id"].as_str().unwrap().to_string();
+    create(&v, Some(&db), "Existing");
+    let rows = (0..3).map(|i| RowInput { title: format!("Row {i}"), props: BTreeMap::from([("due".to_string(), json!("2026-01-0{i}")), ("tags".to_string(), Value::Null)]) }).collect();
+    assert_eq!(apply(&v, Change::ImportRows { database: db.clone(), rows }).unwrap()["rows"], 3);
+    let st = v.state().unwrap();
+    let titles: Vec<String> = crate::query::rows(&st, &db).into_iter().map(|p| p.title).collect();
+    assert_eq!(titles, vec!["Existing", "Row 0", "Row 1", "Row 2"]);
+    assert!(crate::query::rows(&st, &db).iter().all(|p| !p.props.contains_key("tags")), "null values are not stored");
+    drop(st);
+    let page = create(&v, None, "Plain");
+    assert!(apply(&v, Change::ImportRows { database: page, rows: vec![] }).is_err());
+    assert_eq!(recent_audit(&v, 1).unwrap()[0].op, "page.create");
+}
+
+#[test]
+fn asset_names_are_cleaned() {
+    assert_eq!(sanitize_name("..\\..\\evil\u{0}.exe"), "evil.exe");
+    assert_eq!(sanitize_name(""), "file");
+}
+
+#[test]
+fn duplicate_copies_children() {
+    let (_d, v) = test_vault();
+    let a = create(&v, None, "A");
+    create(&v, Some(&a), "Child");
+    let r = apply(&v, Change::DuplicatePage { id: a }).unwrap();
+    let nid = r["id"].as_str().unwrap();
+    let st = v.state().unwrap();
+    assert_eq!(st.pages[nid].title, "A (copy)");
+    assert_eq!(st.pages.values().filter(|p| p.parent.as_deref() == Some(nid)).count(), 1);
+}
+
+#[test]
+fn database_gets_default_columns_and_checks_schema() {
+    let (_d, v) = test_vault();
+    let r = apply(&v, Change::CreatePage { parent: None, kind: PageKind::Database, title: "Tasks".into(), icon: None, body: String::new(), props: BTreeMap::new(), schema: vec![] }).unwrap();
+    let id = r["id"].as_str().unwrap().to_string();
+    assert_eq!(v.state().unwrap().pages[&id].schema.len(), 4);
+    let mut bad = default_schema();
+    bad[1].id = "status".into();
+    assert!(apply(&v, Change::UpdatePage { id, patch: PagePatch { schema: Some(bad), ..Default::default() } }).is_err());
+}
