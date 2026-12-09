@@ -36,6 +36,9 @@ Press **Ctrl/⌘ K** or click **Search** in the sidebar.
   the matching text.
 - Words do not have to be exact: `rnt` finds "Rental", and one wrong letter (`rnetal`) still
   finds it.
+- Words inside attached PDFs count too, after the page's own text. Such a result names the file;
+  Enter opens the PDF with the word already found. A PDF's text is read when you attach it, so
+  a scanned PDF (only pictures of text) has none.
 - Start with `#` to search by tag, for example `#launch`.
 - ↑ and ↓ choose a result; Enter opens it.
 
@@ -53,6 +56,7 @@ tag names after `tag:`, kinds after `is:`, pages after `in:`, and dates after `d
 | `in:projects` | Pages under a page whose title has that word |
 | `is:page`, `is:database`, `is:row`, `is:favorite` | Only that kind of page |
 | `is:task`, `is:open`, `is:done` | Tasks instead of pages |
+| `is:file` (or `is:pdf`) | Words inside attached PDFs only |
 | `due:2026-12-31` | Tasks due that day (also searches tasks) |
 | `created:2026-12`, `updated:today` | Pages made or edited then |
 | `"exact words"` | The words in that order |

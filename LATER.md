@@ -4,7 +4,8 @@ Ideas found while building, not asked for yet. One line each.
 
 - macOS in CI (the user deferred it: private-repo macOS minutes cost 10x).
 - Sync version history with the vault once cloud sync ships (today it stays on one device).
-- Database restore: also undo rows moved in or out, and re-trash rows restored after the time.
-- PDF text in vault search (pdf.js can extract it; store it encrypted next to the attachment).
-- PDF form filling and annotations, saved as a new attachment version.
 - Remember "agent wrote this" across unlocks (today it lasts until the vault locks).
+- OCR for scanned PDFs, so their words are searchable too.
+- A screenshot of PDF editing (highlight, form values, Versions panel) for the manual.
+- Sync pulls back blobs deleted locally (purged files, versions past 20): keep a local list of deleted blobs.
+- Search lowercases every PDF's text on each keystroke: cache it if a vault holds many large PDFs.

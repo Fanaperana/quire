@@ -143,7 +143,18 @@ A PDF opens in Quire's own viewer. It works the same on Windows, macOS and Linux
 - Select text and copy it as usual. Links in the PDF open in your browser.
 - **Print** (Ctrl/⌘ P) and **Save a copy…** (download icon).
 - A PDF with a password asks for it. Quire uses it to open the file only and does not keep it.
-- Form fields show, but you cannot type in them.
+
+#### Fill in and mark up a PDF
+
+- **Select** (arrow): click a form field and type, or tick its boxes.
+- **Highlight**: select text to highlight it.
+- **Add text**: click on the page, then type.
+- **Draw**: draw with the pointer.
+- **Save** (or Ctrl/⌘ S) shows when you have changes. It stores the PDF with your form values
+  and marks. If you close with changes, Quire asks to **Save**, **Discard** or **Keep editing**.
+- **Versions** (clock icon) lists the earlier contents of the file. **Restore** makes one current
+  again; the content it replaces stays in the list. The newest 20 are kept.
+- Form scripts (calculated fields) do not run.
 
 ## Version history
 
@@ -163,6 +174,8 @@ choose **Version history…**.
   so you can go back to it: the graph then shows a branch.
 - On a database, **Restore table to this time** puts the columns and every row back as they were
   at that version's time. Rows added later go to the trash, and rows deleted later come back.
+  Rows moved to another place later come back, rows moved in later go back where they came from,
+  and rows that were in the trash at that time go back to it.
 - Old versions thin out: all of the last day, one an hour for a week, one a day for 90 days, then
   one a week. Versions stay on this computer, encrypted. Deleting a page for good also deletes its
   versions.

@@ -61,14 +61,17 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
 - **[Version history](docs/manual/02-pages-and-editor.md#version-history).** Every page and row
   keeps encrypted versions: one per editing session, and one before each agent edit and each
   restore. The versions show as a graph with a diff; a restore starts a branch, so nothing is
-  lost. A database can go back to a point in time, with all its rows.
+  lost. A database can go back to a point in time, with all its rows: rows that moved in or out
+  go back where they were, and rows return to or leave the trash.
 - **[Tags and search](docs/manual/05-tags-and-search.md).** Tag pages, filter by several tags,
   rename or merge tags across the vault. Ctrl/⌘ K search is fuzzy (`rnt` finds "Rental"), ranks
   titles before tags before text, and takes GitHub-style filters: `tag:`, `title:`, `in:`,
-  `is:task`, `created:`, `updated:`, `due:<today`, `"exact words"` and `-word`.
+  `is:task`, `is:file`, `created:`, `updated:`, `due:<today`, `"exact words"` and `-word`. It
+  also finds words inside PDFs and opens the PDF at the match.
 - **[PDF viewer](docs/manual/02-pages-and-editor.md#pdfs).** Built on pdf.js and the same on every
   platform: thumbnails, outline, find with highlights, zoom, rotation, print, password-protected
-  files. The PDF is decrypted into memory only.
+  files. Fill in forms and add highlights, text and drawings; Save keeps the earlier content as a
+  version (the newest 20 stay). The PDF is decrypted into memory only.
 - **Right-click everywhere.** Pages, rows, columns, tags, tasks, calendar items and table cells
   have the same actions on right-click as on their `⋯` button.
 - **[Agents over MCP](docs/manual/06-settings.md#agents-mcp).** A server on `127.0.0.1:47834`.
@@ -172,15 +175,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm typecheck
 ```
 
-62 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
+76 Rust tests cover the crypto, the change log, parallel writers (no lost edits, no stray temp
 files), tree moves (no cycles), trash and purge, tasks and rescheduling (a stale line number finds
 the task by its text), version history (sessions, agents, restore branches, thinning, database
-restore, no plaintext, erase on purge), search (the query language, fuzzy ranking, page and task
-filters), backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
+restore with moved and re-trashed rows, no plaintext, erase on purge), search (the query
+language, fuzzy ranking, page and task filters, text inside PDFs), attachment versions (also across two synced devices) and shared
+file bytes, backlinks, tags, CSV parsing and type guessing, agent token scopes, every MCP tool, two
 devices syncing through a folder and through a live server, and the example workspace. The UI is
 tested from the user's side through the Tauri MCP bridge: creating and unlocking vaults, editing,
 `/` and `[[`, tasks, databases (layouts, columns, filters, pages of rows, freezing, CSV import),
-right-click menus, attachments, the PDF viewer, version history, search filters, trash, agent
+right-click menus, attachments, the PDF viewer (find, forms, annotations, versions), version history, search filters, trash, agent
 tokens and auto-lock.
 
 `crates/core/examples/edges.rs` runs the edge-case probes (parallel writes, stale task lines, deep
@@ -204,13 +208,15 @@ docs/manual     the user manual, with screenshots
 - One window, one vault open at a time.
 - No cloud sync in the app yet; see above. Version history stays on the device it was made on.
 - A version is the state at the end of an editing session, so "restore to a time" uses the
-  nearest saved state at or before it. A database restore does not undo rows moved in or out, and
-  rows restored from the trash after that time stay. "You changed what an agent wrote" is
-  remembered until the vault locks.
+  nearest saved state at or before it. A database restore knows only the moves and trash restores
+  made since Quire recorded them (December 2026). "You changed what an agent wrote" is remembered
+  until the vault locks.
 - Search is held in memory after unlock and measured up to 12,000 pages (table above). Page text
   matches whole substrings; letters left out or a typo match titles, tags and tasks only.
-- The PDF viewer shows form fields read-only and has no annotations. Printing uses the web view's
-  print dialog: tested on Windows only.
+- PDF form scripts (calculated fields, checks) do not run, and XFA forms do not show. Scanned PDFs
+  have no text to search (no OCR). PDF text is read in the window, so a PDF an agent adds is
+  searchable after the next unlock. Printing uses the web view's print dialog: tested on Windows
+  only.
 - Files other than images and PDFs export only.
 - Built and hand-tested on Windows 11 only; CI builds and tests on Windows and Linux. macOS and
   Linux are not tested by hand yet.
