@@ -12,7 +12,6 @@ import { autocompletion, completionKeymap, startCompletion, type Completion, typ
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Annotation, Compartment, EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, dropCursor, keymap, placeholder as cmPlaceholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
@@ -24,7 +23,7 @@ import { rankGroups } from './link-rank';
 import { IMAGE_RE, SVG, links, type LinkKind } from './links';
 import { findBlocks, findDatabases, renderInner } from './markdoc';
 import { addSlot, removeSlot } from './slots';
-import { CodeHeadWidget, codeStyle, decoratePre } from './code-block';
+import { CodeHeadWidget, codeStyle, decoratePre, findLanguage } from './code-block';
 import { findTables } from './md-table';
 import './editor.css';
 
@@ -725,7 +724,8 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       drawSelection(),
       dropCursor(),
       EditorView.lineWrapping,
-      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      // The header's lookup: names, aliases and file extensions (`py`, `ts`, `sh`).
+      markdown({ base: markdownLanguage, codeLanguages: (info) => findLanguage(info) }),
       syntaxHighlighting(highlight),
       syntaxHighlighting(codeStyle),
       previewPlugin,
