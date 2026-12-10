@@ -35,6 +35,7 @@ export function findLanguage(info: string): LanguageDescription | null {
 /** What the header shows: the language's own name, else what the user typed. */
 export function languageLabel(info: string): string {
   const word = info.trim().split(/\s+/)[0] ?? '';
+  if (/^(svg|html)$/i.test(word)) return word.toUpperCase();
   return findLanguage(word)?.name ?? (word || 'Plain text');
 }
 
@@ -60,8 +61,28 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** The header row: language name on the left, copy on the right. */
-function header(info: string, code: () => string): HTMLElement {
+/** A small header button that must not move the cursor or open the fences. */
+export function headButton(label: string, html: string, run: (e: MouseEvent) => void): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pg-code-copy';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  btn.innerHTML = html;
+  btn.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    run(e);
+  });
+  return btn;
+}
+
+/** The header row: language name on the left, then `extra` (a Preview/Source switch), then copy. */
+export function header(info: string, code: () => string, extra?: HTMLElement): HTMLElement {
   const el = document.createElement('span');
   el.className = 'pg-code-head';
   const label = document.createElement('span');
@@ -92,7 +113,8 @@ function header(info: string, code: () => string): HTMLElement {
       }, 1400);
     });
   });
-  el.append(label, btn);
+  if (extra) el.append(label, extra, btn);
+  else el.append(label, btn);
   return el;
 }
 
@@ -102,14 +124,16 @@ export class CodeHeadWidget extends WidgetType {
     readonly code: string,
     /** Where the cursor goes when the header (not the copy button) is clicked. */
     readonly at: number,
+    /** For an SVG or HTML fence shown as source: the switch back to its preview. */
+    readonly toggle?: (view: EditorView) => HTMLElement,
   ) {
     super();
   }
   eq(o: CodeHeadWidget) {
-    return o.info === this.info && o.code === this.code && o.at === this.at;
+    return o.info === this.info && o.code === this.code && o.at === this.at && !!o.toggle === !!this.toggle;
   }
   toDOM(view: EditorView) {
-    const el = header(this.info, () => this.code);
+    const el = header(this.info, () => this.code, this.toggle?.(view));
     el.addEventListener('mousedown', (e) => {
       if (!view.state.facet(EditorView.editable)) return;
       e.preventDefault();

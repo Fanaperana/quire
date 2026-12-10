@@ -76,7 +76,9 @@ Rules:
   | Paper | A4, 2 packs |
   ```
 
-  Keep tables simple: one header row, the `| --- |` row, plain text in cells.
+  One header row, then the `| --- |` row. Cells take inline Markdown: `**bold**`, `*italic*`,
+  `` `code` ``, `~~strike~~`, links and page links. A row stays on one line: write `<br>` for a
+  line break in a cell, and `- a<br>- b` for a list in a cell. Write `\|` for a pipe in a cell.
 
 ### Code blocks
 
@@ -92,6 +94,25 @@ The app colours about 100 languages by name or file extension: `rust`, `ts`, `ts
 `go`, `java`, `c`, `cpp`, `cs`, `sql`, `bash`, `sh`, `powershell`, `json`, `yaml`, `toml`, `html`,
 `css`, `xml`, `markdown`, `diff`, `dockerfile` and more. No language means plain text. Always
 close the block.
+
+### SVG and HTML blocks (drawn as a picture)
+
+A code block named `svg` or `html` draws as a preview; the user can switch it to its source.
+
+````markdown
+```svg width=300
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">
+  <rect width="120" height="60" rx="8" fill="#3b82f6"/>
+</svg>
+```
+````
+
+- Use SVG for a diagram, chart or icon that you draw yourself. Give the root `<svg>` the
+  `xmlns` attribute and a `viewBox`.
+- `html` draws static HTML and inline CSS (a styled box, a small layout). No script runs, and
+  nothing loads from the network: no web images, fonts or style sheets. Use `data:` URLs.
+- `width=N` (pixels) after the language sets the drawn width; without it an SVG fills the row
+  and HTML is full width. The user can drag the corner to resize.
 
 ## Tasks
 
@@ -113,6 +134,10 @@ A checklist line is a task. It shows in Tasks and in the Calendar.
 - `[[Exact page title]]`: a link to the page with that title (crossed out if there is none).
 - `[[file:<id>|name.pdf]]`: a chip that opens an attachment.
 - `![caption](asset:<id>)`: an image stored in the vault.
+- `![caption](https://…)`: an image on the web. It shows only after the user clicks "Load
+  image" (privacy), so prefer vault images and SVG blocks.
+- `![caption|300](…)`: the image drawn 300 pixels wide. Without `|N` it is its own size, at most
+  the page width.
 
 Agents cannot upload files. Link only files that exist: `read_page` lists a page's files with
 their ids.
@@ -133,6 +158,25 @@ Any Markdown here: **bold**, lists, links, code blocks.
   `note`.
 - `title` is optional. Use straight double quotes around values.
 - Always close it with `{% /callout %}`. Do not nest a callout in a callout.
+
+### Grid (columns side by side)
+
+```markdown
+{% grid %}
+{% column %}
+**Left.** Any Markdown here, also callouts, images and code blocks.
+{% /column %}
+{% column %}
+**Right.**
+{% /column %}
+{% /grid %}
+```
+
+- One `{% column %}` … `{% /column %}` per column; 2 to 4 columns read well. Columns share the
+  width equally and stack on a narrow window.
+- Put nothing between the columns: text outside a column does not show.
+- No grid inside a grid or inside a callout. Inline databases do not draw inside a grid; put
+  them outside it.
 
 ### Inline database
 

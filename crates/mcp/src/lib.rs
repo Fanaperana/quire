@@ -129,8 +129,9 @@ pub fn dispatch(vault: &Vault, token: &TokenInfo, method: &str, params: &Value) 
                     "Quire: the user's encrypted notes, docs, projects and tasks, as nested pages (Notion-like). Call quire_guide once \
                      before you write: it gives the exact syntax the app draws. In short: page bodies are Markdown; tasks are \
                      '- [ ] text @YYYY-MM-DD !high #tag'; links are [[page:<id>|Title]]; callouts are '{{% callout type=\"tip\" %}}' \
-                     ... '{{% /callout %}}' (note, tip, warning, danger), each tag alone on its line; code blocks are fenced with the \
-                     language. A database is a page whose child pages are its rows, with typed columns. search_pages takes a query \
+                     ... '{{% /callout %}}' (note, tip, warning, danger), each tag alone on its line; '{{% grid %}}' with \
+                     '{{% column %}}' blocks puts columns side by side; code blocks are fenced with the language, and an 'svg' or \
+                     'html' block draws as a picture. A database is a page whose child pages are its rows, with typed columns. search_pages takes a query \
                      language (tag:, in:, is:task, due:<=today ...). Writes return 'warnings' for syntax the app cannot draw: fix \
                      them and write again. Your access: {access}."
                 ),
@@ -159,7 +160,7 @@ fn schema(props: Value, required: &[&str]) -> Value {
 
 fn tools(scope: &Scope) -> Vec<Value> {
     let mut t = vec![
-        json!({ "name": "quire_guide", "description": "The full guide to Quire's page format and tools: Markdown, tasks, links, callouts, inline databases, code blocks, databases and the search language. Read it once before you write.",
+        json!({ "name": "quire_guide", "description": "The full guide to Quire's page format and tools: Markdown, tasks, links, images, callouts, grids, inline databases, code blocks, SVG and HTML blocks, databases and the search language. Read it once before you write.",
             "inputSchema": schema(json!({}), &[]) }),
         json!({ "name": "search_pages", "description": "Search pages (or tasks). Every word must match. Filters: \"exact phrase\", -word, tag:work, tag:fin*, title:plan, in:Projects, is:page|database|row|favorite|file, is:task|open|done, created:/updated:/due: with 2026-12-31, 2026-12, today, >2026-12-01, <=today or 2026-12-01..2026-12-31. is:task or due: returns tasks.",
             "inputSchema": schema(json!({ "query": { "type": "string" }, "limit": { "type": "integer" } }), &["query"]) }),

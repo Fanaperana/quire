@@ -147,6 +147,52 @@ fn writes_warn_about_text_the_app_cannot_draw() {
 }
 
 #[test]
+fn grids_need_columns_and_closing_tags() {
+    let (_d, v) = vault();
+    let (t, _) = tokens::create(&v, "Claude", Scope { root: None, write: true }).unwrap();
+    let good = "{% grid %}
+{% column %}
+**Left**
+{% callout type=\"tip\" %}
+In a column
+{% /callout %}
+{% /column %}
+{% column %}
+![chart|200](https://example.com/a.png)
+{% /column %}
+{% /grid %}
+
+```svg width=300
+<svg xmlns=\"http://www.w3.org/2000/svg\"/>
+```
+";
+    let (_, r) = tool(&v, &t, "create_page", json!({ "title": "Grid", "body": good }));
+    assert!(r.get("warnings").is_none(), "a clean grid has no warnings: {r}");
+
+    let bad = "{% column %}
+{% /column %}
+{% grid %}
+loose text
+{% grid %}
+{% column %}
+x
+{% /grid %}
+{% /column %}
+{% callout %}
+{% grid %}";
+    let (_, r) = tool(&v, &t, "create_page", json!({ "title": "Bad grid", "body": bad }));
+    let w: Vec<String> = r["warnings"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    let has = |line: &str, part: &str| assert!(w.iter().any(|x| x.starts_with(line) && x.contains(part)), "{line} {part}: {w:?}");
+    has("line 1:", "must sit inside {% grid %}");
+    has("line 4:", "must sit in a {% column %}");
+    has("line 5:", "cannot sit inside the grid opened on line 3");
+    has("line 8:", "column opened on line 6 is not closed");
+    has("line 9:", "closes no open column");
+    has("line 11:", "cannot sit inside the callout opened on line 10");
+    has("line 11:", "grid is never closed");
+}
+
+#[test]
 fn databases_take_columns_a_layout_and_embed_in_a_page() {
     let (_d, v) = vault();
     let (t, _) = tokens::create(&v, "Claude", Scope { root: None, write: true }).unwrap();

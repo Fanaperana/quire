@@ -4,7 +4,8 @@
  *   as widgets. Task lines colour their `@date`, `!priority` and `#tags`.
  * - Markdoc `{% callout %}` blocks draw as a rendered block until the cursor enters them.
  * - Fenced code is coloured by language; away from the cursor its fences become a header with the
- *   language name and a copy button.
+ *   language name and a copy button. SVG and HTML fences draw as a preview (a switch shows source).
+ * - Images (`![alt|width](src)`) draw with a resize handle; `{% grid %}` puts columns side by side.
  * - `[[` opens a page picker, `/` opens the block menu. Pasted files become attachments.
  * - `readOnly` (the page's View mode) blocks every change the user makes; outside updates still land.
  */
@@ -18,12 +19,14 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, dropCurs
 import { tags as t } from '@lezer/highlight';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { api, assetUrl, type PageSummary } from '@/lib/api';
+import { api, type PageSummary } from '@/lib/api';
 import { rankGroups } from './link-rank';
-import { IMAGE_RE, SVG, links, type LinkKind } from './links';
-import { findBlocks, findDatabases, renderInner } from './markdoc';
+import { SVG, links, type LinkKind } from './links';
+import { findBlocks, findDatabases, findGrids } from './markdoc';
 import { addSlot, removeSlot } from './slots';
-import { CodeHeadWidget, codeStyle, decoratePre, findLanguage } from './code-block';
+import { CodeHeadWidget, codeStyle, findLanguage } from './code-block';
+import { CalloutWidget, GridWidget, blockHooks } from './blocks';
+import { FencePreviewWidget, IMG_RE, ImageWidget, findPreviewFences, modeSwitch, showsSource, sourceField } from './media';
 import { findTables } from './md-table';
 import './editor.css';
 
@@ -127,79 +130,6 @@ class RuleWidget extends WidgetType {
     const el = document.createElement('span');
     el.className = 'pg-hr';
     return el;
-  }
-}
-
-class ImageWidget extends WidgetType {
-  constructor(
-    readonly id: string,
-    readonly alt: string,
-  ) {
-    super();
-  }
-  eq(o: ImageWidget) {
-    return o.id === this.id && o.alt === this.alt;
-  }
-  toDOM() {
-    const img = document.createElement('img');
-    img.className = 'pg-img';
-    img.src = assetUrl(this.id);
-    img.alt = this.alt;
-    img.draggable = false;
-    img.onerror = () => {
-      const s = document.createElement('span');
-      s.className = 'pg-img-missing';
-      s.textContent = `Image not found: ${this.alt || this.id}`;
-      img.replaceWith(s);
-    };
-    return img;
-  }
-  ignoreEvent() {
-    return false;
-  }
-}
-
-class CalloutWidget extends WidgetType {
-  constructor(
-    readonly type: string,
-    readonly title: string,
-    readonly inner: string,
-    readonly at: number,
-  ) {
-    super();
-  }
-  eq(o: CalloutWidget) {
-    return o.type === this.type && o.title === this.title && o.inner === this.inner && o.at === this.at;
-  }
-  toDOM(view: EditorView) {
-    const el = document.createElement('div');
-    el.className = 'pg-callout pg-block';
-    el.dataset.type = this.type;
-    const icon = this.type === 'tip' ? SVG.tip : this.type === 'warning' || this.type === 'danger' ? SVG.warning : SVG.info;
-    const body = document.createElement('div');
-    body.className = 'min-w-0 flex-1';
-    if (this.title) {
-      const h = document.createElement('div');
-      h.className = 'pg-callout-title';
-      h.textContent = this.title;
-      body.appendChild(h);
-    }
-    const content = document.createElement('div');
-    content.innerHTML = renderInner(this.inner);
-    decoratePre(content);
-    body.appendChild(content);
-    el.innerHTML = icon;
-    el.appendChild(body);
-    el.addEventListener('mousedown', (e) => {
-      if ((e.target as HTMLElement).closest('a') || !view.state.facet(EditorView.editable)) return;
-      e.preventDefault();
-      view.dispatch({ selection: { anchor: this.at + 1 } });
-      view.focus();
-    });
-    return el;
-  }
-  ignoreEvent() {
-    return true;
   }
 }
 
@@ -344,6 +274,12 @@ function preview(view: EditorView): DecorationSet {
           }
         } else if (name === 'FencedCode') {
           codeRanges.push([node.from, node.to]);
+          // An SVG or HTML fence drawn as a preview (a block from blockField): nothing to add here.
+          let previewed = false;
+          state.field(blockField, false)?.between(node.from, node.from + 1, (f) => {
+            if (f === node.from) previewed = true;
+          });
+          if (previewed) return false;
           const first = state.doc.lineAt(node.from);
           const last = state.doc.lineAt(node.to);
           const close = node.node.lastChild;
@@ -362,7 +298,10 @@ function preview(view: EditorView): DecorationSet {
             const text = node.node.getChild('CodeText');
             const infoText = info ? state.doc.sliceString(info.from, info.to) : '';
             const code = text ? state.doc.sliceString(text.from, text.to) : '';
-            out.push(Decoration.replace({ widget: new CodeHeadWidget(infoText, code, first.to) }).range(node.from, first.to));
+            const kind = infoText.trim().split(/\s+/)[0]?.toLowerCase();
+            const from = node.from;
+            const toggle = (kind === 'svg' || kind === 'html') && showsSource(state, from) ? (v: EditorView) => modeSwitch(v, from, true) : undefined;
+            out.push(Decoration.replace({ widget: new CodeHeadWidget(infoText, code, first.to, toggle) }).range(node.from, first.to));
             if (closed) out.push(hidden.range(last.from, last.to));
           }
           return false;
@@ -420,7 +359,7 @@ function preview(view: EditorView): DecorationSet {
         if (touches(m.from, m.to) || inCode(m.from, m.to)) continue;
         out.push(Decoration.replace({ widget: new ChipWidget(m.kind, m.id, m.label) }).range(m.from, m.to));
       }
-      for (const m of l.text.matchAll(IMAGE_RE)) {
+      for (const m of l.text.matchAll(IMG_RE)) {
         const a = l.from + m.index!;
         const z = a + m[0].length;
         if (touches(a, z) || inCode(a, z)) continue;
@@ -475,25 +414,35 @@ const focusField = StateField.define<boolean>({
 
 function blockDecos(state: EditorState): DecorationSet {
   const sel = state.field(focusField, false) ? state.selection.ranges : [];
+  const doc = state.doc.toString();
   const out: Range<Decoration>[] = [];
-  for (const b of findBlocks(state.doc.toString())) {
-    if (sel.some((r) => r.from <= b.to && r.to >= b.from)) continue;
-    out.push(Decoration.replace({ widget: new CalloutWidget(b.type, b.title, b.inner, b.from), block: true }).range(b.from, b.to));
+  const open = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from);
+  // A drawn grid holds its blocks; they draw inside it, not on their own.
+  const grids: [number, number][] = [];
+  for (const g of findGrids(doc)) {
+    if (open(g.from, g.to)) continue;
+    grids.push([g.from, g.to]);
+    out.push(Decoration.replace({ widget: new GridWidget(g.columns, g.from), block: true }).range(g.from, g.to));
   }
-  for (const t of findTables(state.doc.toString())) {
-    if (sel.some((r) => r.from <= t.to && r.to >= t.from)) continue;
-    out.push(Decoration.replace({ widget: new TableWidget(t.text), block: true }).range(t.from, t.to));
+  const free = (from: number, to: number) => !open(from, to) && !grids.some(([a, z]) => from <= z && to >= a);
+  for (const b of findBlocks(doc)) {
+    if (free(b.from, b.to)) out.push(Decoration.replace({ widget: new CalloutWidget(b.type, b.title, b.inner, b.from), block: true }).range(b.from, b.to));
   }
-  for (const d of findDatabases(state.doc.toString())) {
-    if (sel.some((r) => r.from <= d.to && r.to >= d.from)) continue;
-    out.push(Decoration.replace({ widget: new DatabaseWidget(d.id, d.from), block: true }).range(d.from, d.to));
+  for (const t of findTables(doc)) {
+    if (free(t.from, t.to)) out.push(Decoration.replace({ widget: new TableWidget(t.text), block: true }).range(t.from, t.to));
+  }
+  for (const d of findDatabases(doc)) {
+    if (free(d.from, d.to)) out.push(Decoration.replace({ widget: new DatabaseWidget(d.id, d.from), block: true }).range(d.from, d.to));
+  }
+  for (const f of findPreviewFences(doc)) {
+    if (free(f.from, f.to) && !showsSource(state, f.from)) out.push(Decoration.replace({ widget: new FencePreviewWidget(f), block: true }).range(f.from, f.to));
   }
   return Decoration.set(out, true);
 }
 
 const blockField = StateField.define<DecorationSet>({
   create: (s) => blockDecos(s),
-  update: (deco, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusEffect)) ? blockDecos(tr.state) : deco),
+  update: (deco, tr) => (tr.docChanged || tr.selection || tr.effects.length ? blockDecos(tr.state) : deco),
   provide: (f) => EditorView.decorations.from(f),
 });
 
@@ -574,6 +523,11 @@ const SLASH: SlashItem[] = [
   { label: 'Divider', detail: '---', glyph: '—', insert: '---\n' },
   { label: 'Code', detail: '```', glyph: '{}', insert: '```\n\n```', cursor: 4 },
   { label: 'Simple table', detail: 'grid', glyph: '#', insert: '| Item | Notes |\n| --- | --- |\n|  |  |\n' },
+  { label: 'Columns: 2', detail: 'grid', glyph: '▥', insert: '{% grid %}\n{% column %}\n\n{% /column %}\n{% column %}\n\n{% /column %}\n{% /grid %}', cursor: 24 },
+  { label: 'Columns: 3', detail: 'grid', glyph: '▥', insert: '{% grid %}\n{% column %}\n\n{% /column %}\n{% column %}\n\n{% /column %}\n{% column %}\n\n{% /column %}\n{% /grid %}', cursor: 24 },
+  { label: 'SVG drawing', detail: '```svg', glyph: '◇', insert: '```svg\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">\n  <rect width="120" height="60" rx="8" fill="#3b82f6"/>\n</svg>\n```', cursor: 7 },
+  { label: 'HTML block', detail: '```html', glyph: '<>', insert: '```html\n<p>Hello</p>\n```', cursor: 8 },
+  { label: 'Image from a link', detail: '![](https://)', glyph: '▨', insert: '![](https://)', cursor: 12 },
   { label: 'Callout', detail: 'note', glyph: 'i', insert: '{% callout type="note" %}\n\n{% /callout %}', cursor: 26 },
   { label: 'Warning callout', detail: 'warning', glyph: '!', insert: '{% callout type="warning" %}\n\n{% /callout %}', cursor: 29 },
   { label: 'Due date', detail: '@today', glyph: '@', insert: '' },
@@ -680,6 +634,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
   const latest = useRef(props);
   latest.current = props;
   titleIndex = props.titles;
+  blockHooks.openLink = (kind, id, full) => latest.current.onOpenLink(kind, id, full);
 
   useImperativeHandle(ref, () => ({
     focus: () => view.current?.focus(),
@@ -733,6 +688,7 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       // Widgets (checkboxes, table grids) write through dispatch, which readOnly alone allows.
       EditorState.transactionFilter.of((tr) => (tr.docChanged && tr.startState.readOnly && !tr.annotation(external) ? [] : tr)),
       focusField,
+      sourceField,
       blockField,
       EditorView.focusChangeEffect.of((_s, focusing) => focusEffect.of(focusing)),
       search({ top: true }),

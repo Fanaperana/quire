@@ -68,6 +68,26 @@ language name and a copy button. **Copy** puts the code, without the backticks, 
 Click the header or the code to edit the block; the backticks show again. Code blocks inside a
 callout are coloured and have a copy button too.
 
+### SVG and HTML blocks
+
+A code block named `svg` or `html` shows as a picture. `/` → **SVG drawing** or **HTML block**
+inserts one.
+
+````markdown
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60">
+  <rect width="120" height="60" rx="8" fill="#3b82f6"/>
+</svg>
+```
+````
+
+- The header has a **Preview | Source** switch. **Source** shows the coloured code; it works in
+  View mode too. Click the picture to edit its code.
+- Drag the corner handle to make the picture smaller or larger. Quire writes the width after the
+  language, for example ```` ```svg width=300 ````.
+- HTML shows text, layout and inline CSS only. No script runs and nothing loads from the
+  internet, so a page cannot send anything out when you open it.
+
 ## View mode
 
 The **Edit | View** switch at the top right of a page sets how the page opens. Press Ctrl/⌘ E to
@@ -94,6 +114,9 @@ list; press Enter or click to insert.
 | Checklist, Bulleted list, Numbered list | A list; checklist items are tasks |
 | Quote, Divider, Code | A quote, a horizontal line, a code block |
 | Simple table | A Markdown table you edit as a grid |
+| Columns: 2, Columns: 3 | Blocks side by side (see [Columns](#columns-grid)) |
+| SVG drawing, HTML block | A code block that shows as a picture |
+| Image from a link | `![](https://)` for a web image |
 | Callout, Warning callout | A coloured note box |
 | Due date | Today's date as `@YYYY-MM-DD` for a task |
 | Link to page | Starts a `[[` link |
@@ -137,6 +160,25 @@ Imported from the shop export. Re-import adds new rows.
 `type` is `note`, `tip`, `warning` or `danger`; `title` is optional. The block shows as a coloured box; click into it to
 edit its source.
 
+## Columns (grid)
+
+`/` → **Columns: 2** or **Columns: 3** puts blocks side by side:
+
+```markdown
+{% grid %}
+{% column %}
+Left: any Markdown, images, callouts or code.
+{% /column %}
+{% column %}
+Right.
+{% /column %}
+{% /grid %}
+```
+
+Each `{% column %}` … `{% /column %}` is one column, and the columns share the width. Click the
+grid to edit its source; add or remove a column block to change the number of columns. On a
+narrow window the columns stack.
+
 ## Simple tables
 
 `/` → **Simple table** inserts a Markdown table that you edit as a grid, like Notion's simple table.
@@ -144,6 +186,9 @@ edit its source.
 ![A simple table in a page](images/06-simple-table.png)
 
 - Click a cell and type. Changes save about 300 ms after you stop typing.
+- Cells show their Markdown formatted: **bold**, *italic*, `code`, ~~strike~~, links and page
+  links. Shift+Enter starts a new line in a cell (saved as `<br>`), so `- one`, `- two` on two
+  lines shows a list. Esc leaves the cell.
 - Enter goes to the cell below (and adds a row at the end); ↑ and ↓ move between rows.
 - **Right-click** a cell to insert or delete rows and columns:
 
@@ -155,12 +200,21 @@ edit its source.
 
 ## Files and images
 
-Paste or drop a file into a page, or use `/` → **Attach file…**. Images show inline; other files
-show as a link. Files are encrypted into the vault and shown to the window from memory; they are
+Paste or drop a file into a page, or use `/` → **Attach file…**. Images (PNG, JPEG, GIF, WebP,
+SVG…) show inline; other files show as a link. Files are encrypted into the vault and shown to the window from memory; they are
 never written to disk unencrypted. The end of a page lists its **Attachments**; click one to view
 it. Right-click a file, or use its `⋯` button, to **Save a decrypted copy**, **Copy link for a
 page** (paste it on any page to show the file there) or **Remove** it to the trash. A file that no
-page shows is marked **Not used**.
+page shows is marked **Not used**. Image files show a small picture in the list.
+
+### Image size and web images
+
+- Rest the pointer on an image and drag the handle on its lower-right corner to resize it. Quire
+  writes the width into the image text: `![chart|300](asset:…)`. Delete `|300` for the full size.
+- `![caption](https://…)` shows an image from the web. It loads only when you click **Load
+  image**, because loading it tells that server you opened the page. After one click, the other
+  images from the same site load too, until you restart Quire.
+- `/` → **Image from a link** inserts `![](https://)` to fill in.
 
 ### The Files screen
 

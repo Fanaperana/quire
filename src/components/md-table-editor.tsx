@@ -4,8 +4,9 @@
 import { ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Database, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { ActionContextMenu, type MenuAction } from '@/components/action-menu';
 import { DropdownMenu } from 'radix-ui';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { parseTable, writeTable, type Grid } from '@/components/editor/md-table';
+import { renderCell } from '@/components/editor/markdoc';
 import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useApp } from '@/lib/store';
@@ -81,15 +82,21 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
     { label: 'Delete column', icon: Trash2, danger: r < 0, run: () => void delCol(c) },
   ];
 
-  const onKey = (e: KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>, r: number, c: number) => {
     e.stopPropagation();
-    if (e.key === 'Enter') {
+    // Shift+Enter is a line break inside the cell; arrows move between rows only in one-line cells.
+    if (e.key === 'Enter' && e.shiftKey) return;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.currentTarget.value.includes('\n')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.currentTarget.blur();
+    } else if (e.key === 'Enter') {
       e.preventDefault();
       if (r === g.rows.length - 1) addRow();
-      requestAnimationFrame(() => box.current?.querySelector<HTMLInputElement>(`[data-cell="${r + 1}-${c}"]`)?.focus());
+      requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-cell="${r + 1}-${c}"]`)?.focus());
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      box.current?.querySelector<HTMLInputElement>(`[data-cell="${r + (e.key === 'ArrowDown' ? 1 : -1)}-${c}"]`)?.focus();
+      box.current?.querySelector<HTMLElement>(`[data-cell="${r + (e.key === 'ArrowDown' ? 1 : -1)}-${c}"]`)?.focus();
     }
   };
 
@@ -112,7 +119,6 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
     }
   };
 
-  const cell = 'h-8 w-full min-w-0 bg-transparent px-2 text-[13px] outline-none focus:bg-card focus:ring-1 focus:ring-inset focus:ring-ring';
   return (
     <div
       ref={box}
@@ -138,7 +144,7 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
                 {g.header.map((h, c) => (
                   <ActionContextMenu key={c} actions={cellActions(-1, c)}>
                   <th className="group/th relative border-b border-border p-0 text-left font-medium [&:not(:first-child)]:border-l">
-                    <input aria-label={`Header ${c + 1}`} data-cell={`-1-${c}`} value={h} onChange={(e) => setCell(-1, c, e.target.value)} onKeyDown={(e) => onKey(e, -1, c)} className={cn(cell, 'font-medium text-muted-foreground')} />
+                    <Cell label={`Header ${c + 1}`} at={`-1-${c}`} value={h} onChange={(v) => setCell(-1, c, v)} onKey={(e) => onKey(e, -1, c)} className="font-medium text-muted-foreground" />
                     <DropdownMenu.Root>
                       <DropdownMenu.Trigger aria-label={`Column ${c + 1} actions`} className="absolute right-1 top-1.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground group-hover/th:opacity-100 data-[state=open]:opacity-100">
                         <MoreHorizontal className="size-3.5" />
@@ -169,7 +175,7 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
                   {row.map((v, c) => (
                     <ActionContextMenu key={c} actions={cellActions(r, c)}>
                     <td className="relative border-t border-border p-0 [&:not(:first-child)]:border-l">
-                      <input aria-label={`Row ${r + 1}, ${g.header[c] || `column ${c + 1}`}`} data-cell={`${r}-${c}`} value={v} onChange={(e) => setCell(r, c, e.target.value)} onKeyDown={(e) => onKey(e, r, c)} className={cell} />
+                      <Cell label={`Row ${r + 1}, ${g.header[c] || `column ${c + 1}`}`} at={`${r}-${c}`} value={v} onChange={(x) => setCell(r, c, x)} onKey={(e) => onKey(e, r, c)} />
                       {c === n - 1 && (
                         <DropdownMenu.Root>
                           <DropdownMenu.Trigger aria-label={`Row ${r + 1} actions`} className="absolute right-1 top-1.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground group-hover/tr:opacity-100 data-[state=open]:opacity-100">
@@ -210,6 +216,28 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
   );
 }
 
+/** One cell: its Markdown drawn (bold, code, links, lists) until it gets focus, then a text box. */
+function Cell({ label, at, value, onChange, onKey, className }: { label: string; at: string; value: string; onChange(v: string): void; onKey(e: KeyboardEvent<HTMLTextAreaElement>): void; className?: string }) {
+  const [editing, setEditing] = useState(false);
+  const html = useMemo(() => (value.trim() ? renderCell(value) : ''), [value]);
+  if (editing)
+    return (
+      <textarea
+        autoFocus
+        aria-label={label}
+        data-cell={at}
+        value={value}
+        rows={Math.max(1, value.split('\n').length)}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKey}
+        onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+        onBlur={() => setEditing(false)}
+        className={cn('block min-h-8 w-full min-w-0 resize-none bg-card px-2 py-1.5 text-[13px] leading-[1.45] outline-none ring-1 ring-inset ring-ring', className)}
+      />
+    );
+  return <div role="textbox" tabIndex={0} aria-label={label} data-cell={at} onFocus={() => setEditing(true)} onClick={() => setEditing(true)} className={cn('pg-cell outline-none', className)} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
 /** The same table in View mode: text only, no inputs or menus. */
 export function TableView({ text }: { text: string }) {
   const g = parseTable(text);
@@ -219,8 +247,8 @@ export function TableView({ text }: { text: string }) {
         <thead>
           <tr className="bg-muted/60">
             {g.header.map((h, c) => (
-              <th key={c} className="border-b border-border px-2 py-1.5 text-left font-medium text-muted-foreground [&:not(:first-child)]:border-l">
-                {h}
+              <th key={c} className="border-b border-border p-0 text-left font-medium text-muted-foreground [&:not(:first-child)]:border-l">
+                <div className="pg-cell" dangerouslySetInnerHTML={{ __html: renderCell(h) }} />
               </th>
             ))}
           </tr>
@@ -229,8 +257,8 @@ export function TableView({ text }: { text: string }) {
           {g.rows.map((row, r) => (
             <tr key={r}>
               {row.map((v, c) => (
-                <td key={c} className="border-t border-border px-2 py-1.5 align-top [&:not(:first-child)]:border-l">
-                  {v}
+                <td key={c} className="border-t border-border p-0 align-top [&:not(:first-child)]:border-l">
+                  <div className="pg-cell cursor-auto" dangerouslySetInnerHTML={{ __html: renderCell(v) }} />
                 </td>
               ))}
             </tr>

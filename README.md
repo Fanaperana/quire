@@ -41,7 +41,11 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
   marks show only on the line you edit. `/` opens a block menu; `[[` links pages (and makes new
   ones); Markdoc `{% callout %}` blocks render in place; each page lists its backlinks.
 - **[Code blocks](docs/manual/02-pages-and-editor.md#code-blocks).** Coloured for about 100
-  languages, with the language name and a copy button.
+  languages, with the language name and a copy button. `svg` and `html` blocks draw as a
+  picture, with a Preview | Source switch.
+- **[Columns](docs/manual/02-pages-and-editor.md#columns-grid) and images.** `{% grid %}` puts
+  blocks side by side; images resize by their corner; web images load only on a click; table
+  cells show bold, code, links and lists.
 - **[View mode](docs/manual/02-pages-and-editor.md#view-mode).** An Edit | View switch per page
   (Ctrl/⌘ E) that blocks changes while you read.
 - **[Side peek and previews](docs/manual/02-pages-and-editor.md#links-between-pages).** A link, a

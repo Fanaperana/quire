@@ -52,7 +52,8 @@ function cells(line: string): string[] {
     } else cur += c;
   }
   out.push(cur.trim());
-  return out;
+  // `<br>` is a line break inside a cell (Markdown tables keep each row on one line).
+  return out.map((c) => c.replace(/<br\s*\/?>/gi, '\n'));
 }
 
 export interface Grid {
@@ -69,7 +70,7 @@ export function parseTable(text: string): Grid {
   return { header: pad(header), rows: rows.map(pad) };
 }
 
-const esc = (s: string) => s.replace(/\n/g, ' ').replace(/\|/g, '\\|');
+const esc = (s: string) => s.replace(/\r?\n/g, '<br>').replace(/\|/g, '\\|');
 
 export function writeTable(g: Grid): string {
   const n = Math.max(g.header.length, 1);

@@ -1,7 +1,7 @@
 //! Checks on page text an agent writes: syntax the app cannot draw comes back as warnings, so
 //! the agent can fix it. The text is saved either way. The rules follow what the editor
-//! matches (`src/components/editor/markdoc.ts`, `links.ts`): a tag line starts at column 0 and
-//! holds nothing else.
+//! matches (`src/components/editor/markdoc.ts`, `links.ts`, `media.ts`): a tag line starts at
+//! column 0 and holds nothing else.
 
 use quire_core::model::PageKind;
 use quire_core::tokens::Scope;
@@ -9,11 +9,19 @@ use quire_core::vault::State;
 
 pub const CALLOUT_TYPES: &[&str] = &["note", "tip", "warning", "danger"];
 
+/// Open blocks while reading the page: the line each one opened on.
+#[derive(Default)]
+struct Open {
+    callout: Option<usize>,
+    grid: Option<usize>,
+    column: Option<usize>,
+}
+
 /// Warnings for `body`, each starting with its 1-based line number.
 pub fn check(st: &State, scope: &Scope, body: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut fence: Option<(usize, String)> = None;
-    let mut callout: Option<usize> = None;
+    let mut open = Open::default();
     for (i, raw) in body.lines().enumerate() {
         let n = i + 1;
         let line = raw.trim_end();
@@ -29,15 +37,23 @@ pub fn check(st: &State, scope: &Scope, body: &str) -> Vec<String> {
             continue;
         }
         if trimmed.contains("{%") {
-            tag_line(st, scope, n, line, &mut callout, &mut out);
+            tag_line(st, scope, n, line, &mut open, &mut out);
+        } else if open.grid.is_some() && open.column.is_none() && !trimmed.is_empty() {
+            out.push(format!("line {n}: text inside a grid must sit in a {{% column %}} … {{% /column %}} block, or it is not shown"));
         }
         links(st, scope, n, line, &mut out);
     }
     if let Some((n, mark)) = fence {
         out.push(format!("line {n}: the code block opened with {mark} is never closed; add a line with {mark}"));
     }
-    if let Some(n) = callout {
+    if let Some(n) = open.callout {
         out.push(format!("line {n}: the callout is never closed; add a line {{% /callout %}}"));
+    }
+    if let Some(n) = open.column {
+        out.push(format!("line {n}: the column is never closed; add a line {{% /column %}}"));
+    }
+    if let Some(n) = open.grid {
+        out.push(format!("line {n}: the grid is never closed; add a line {{% /grid %}}"));
     }
     out
 }
@@ -53,7 +69,7 @@ fn fence_mark(trimmed: &str) -> Option<String> {
     None
 }
 
-fn tag_line(st: &State, scope: &Scope, n: usize, line: &str, callout: &mut Option<usize>, out: &mut Vec<String>) {
+fn tag_line(st: &State, scope: &Scope, n: usize, line: &str, open: &mut Open, out: &mut Vec<String>) {
     let Some(inner) = line.strip_prefix("{%").and_then(|r| r.strip_suffix("%}")) else {
         out.push(format!("line {n}: a {{% %}} tag must start the line and be alone on it"));
         return;
@@ -63,10 +79,13 @@ fn tag_line(st: &State, scope: &Scope, n: usize, line: &str, callout: &mut Optio
     let (name, attrs) = inner.split_once(char::is_whitespace).unwrap_or((inner, ""));
     match name {
         "callout" => {
-            if let Some(open) = callout {
-                out.push(format!("line {n}: a callout cannot sit inside the callout opened on line {open}; close that one first"));
+            if let Some(at) = open.callout {
+                out.push(format!("line {n}: a callout cannot sit inside the callout opened on line {at}; close that one first"));
             }
-            *callout = Some(n);
+            if open.grid.is_some() && open.column.is_none() {
+                out.push(format!("line {n}: put the callout inside a {{% column %}} block of the grid"));
+            }
+            open.callout = Some(n);
             if attrs.contains("='") || attrs.contains('\u{201c}') {
                 out.push(format!("line {n}: write attribute values in straight double quotes, like type=\"tip\""));
             }
@@ -77,8 +96,37 @@ fn tag_line(st: &State, scope: &Scope, n: usize, line: &str, callout: &mut Optio
             }
         }
         "/callout" => {
-            if callout.take().is_none() {
+            if open.callout.take().is_none() {
                 out.push(format!("line {n}: {{% /callout %}} closes no open callout"));
+            }
+        }
+        "grid" => {
+            if let Some(at) = open.grid {
+                out.push(format!("line {n}: a grid cannot sit inside the grid opened on line {at}; close that one first"));
+            } else if let Some(at) = open.callout {
+                out.push(format!("line {n}: a grid cannot sit inside the callout opened on line {at}; put callouts inside grid columns instead"));
+            }
+            open.grid = Some(n);
+        }
+        "/grid" => {
+            if let Some(at) = open.column.take() {
+                out.push(format!("line {n}: the column opened on line {at} is not closed; add {{% /column %}} before {{% /grid %}}"));
+            }
+            if open.grid.take().is_none() {
+                out.push(format!("line {n}: {{% /grid %}} closes no open grid"));
+            }
+        }
+        "column" => {
+            if open.grid.is_none() {
+                out.push(format!("line {n}: a column must sit inside {{% grid %}} … {{% /grid %}}"));
+            } else if let Some(at) = open.column {
+                out.push(format!("line {n}: close the column opened on line {at} with {{% /column %}} first"));
+            }
+            open.column = Some(n);
+        }
+        "/column" => {
+            if open.column.take().is_none() {
+                out.push(format!("line {n}: {{% /column %}} closes no open column"));
             }
         }
         "database" => {
@@ -90,7 +138,7 @@ fn tag_line(st: &State, scope: &Scope, n: usize, line: &str, callout: &mut Optio
                 out.push(format!("line {n}: no database with id {id}; create one with create_page kind \"database\" (embed: true adds this line for you)"));
             }
         }
-        other => out.push(format!("line {n}: unknown tag \"{other}\"; the app draws only callout and database")),
+        other => out.push(format!("line {n}: unknown tag \"{other}\"; the app draws only callout, grid, column and database")),
     }
 }
 
