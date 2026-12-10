@@ -100,3 +100,108 @@ fn origin_checks() {
     assert!(!loopback_origin("http://localhost.evil.com"));
     assert!(!loopback_origin("https://127.0.0.1.evil.com:1"));
 }
+
+#[test]
+fn every_token_can_read_the_guide() {
+    let (_d, v) = vault();
+    let (t, _) = tokens::create(&v, "reader", Scope { root: None, write: false }).unwrap();
+    let list = dispatch(&v, &t, "tools/list", &json!({})).unwrap();
+    assert!(list["tools"].as_array().unwrap().iter().any(|x| x["name"] == "quire_guide"));
+    let r = dispatch(&v, &t, "tools/call", &json!({ "name": "quire_guide", "arguments": {} })).unwrap();
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("# Quire: guide for agents"), "sent as Markdown, not a JSON string");
+    for needle in ["{% callout type=", "{% database id=", "@YYYY-MM-DD", "[[page:<id>|Label]]", "tag:fin*"] {
+        assert!(text.contains(needle), "the guide covers {needle}");
+    }
+    let init = dispatch(&v, &t, "initialize", &json!({})).unwrap();
+    assert!(init["instructions"].as_str().unwrap().contains("quire_guide"));
+}
+
+#[test]
+fn writes_warn_about_text_the_app_cannot_draw() {
+    let (_d, v) = vault();
+    let (t, _) = tokens::create(&v, "Claude", Scope { root: None, write: true }).unwrap();
+    let other = mk(&v, None, PageKind::Page, "Budget", "");
+    let good = format!("{{% callout type=\"tip\" title=\"Hi\" %}}\nText\n{{% /callout %}}\n\n```rust\n{{% not a tag %}}\n[[page:nope]]\n```\n\n[[page:{other}|Budget]] and [[Budget]]\n");
+    let (_, r) = tool(&v, &t, "create_page", json!({ "title": "Good", "body": good }));
+    assert!(r.get("warnings").is_none(), "clean text has no warnings: {r}");
+
+    let bad = "{% callout type=\"info\" %}\nopen\n  {% callout %}\n{% chart %}\n{% database id=\"0000\" /%}\n[[page:abc|X]] [[file:f1|a.pdf]] [[Nobody]] ![x](asset:img1)\n```js\nlet a";
+    let (_, r) = tool(&v, &t, "create_page", json!({ "title": "Bad", "body": bad }));
+    let w: Vec<String> = r["warnings"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    let has = |line: &str, part: &str| assert!(w.iter().any(|x| x.starts_with(line) && x.contains(part)), "{line} {part}: {w:?}");
+    has("line 1:", "type \"info\" is unknown");
+    has("line 3:", "must start the line");
+    has("line 4:", "unknown tag \"chart\"");
+    has("line 5:", "no database with id 0000");
+    has("line 6:", "no page with id abc");
+    has("line 6:", "no file with id f1");
+    has("line 6:", "no page is titled \"Nobody\"");
+    has("line 6:", "no image with id img1");
+    has("line 7:", "never closed");
+    has("line 1:", "callout is never closed");
+    assert!(v.state().unwrap().pages[r["id"].as_str().unwrap()].body == bad, "the text is saved anyway");
+
+    let (_, r) = tool(&v, &t, "update_page", json!({ "id": other, "append": "{% /callout %}" }));
+    assert!(r["warnings"][0].as_str().unwrap().contains("closes no open callout"));
+}
+
+#[test]
+fn databases_take_columns_a_layout_and_embed_in_a_page() {
+    let (_d, v) = vault();
+    let (t, _) = tokens::create(&v, "Claude", Scope { root: None, write: true }).unwrap();
+    let host = mk(&v, None, PageKind::Page, "Shop", "Intro");
+    let cols = json!([
+        { "name": "Item", "kind": "text" },
+        { "name": "Cost", "kind": "number" },
+        { "name": "Stage", "kind": "status", "options": ["To do", "Done"] },
+        { "name": "Cost", "kind": "date" }
+    ]);
+    let (err, r) = tool(&v, &t, "create_page", json!({ "title": "Orders", "kind": "database", "parent_id": host, "columns": cols, "layout": "board", "embed": true }));
+    assert!(!err, "{r}");
+    assert!(r.get("warnings").is_none());
+    let id = r["id"].as_str().unwrap();
+    let st = v.state().unwrap();
+    let db = &st.pages[id];
+    assert_eq!(db.schema.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["item", "cost", "stage", "cost_2"], "ids are unique");
+    assert_eq!(db.view["layout"], "board");
+    assert_eq!(st.pages[&host].body, format!("Intro\n{{% database id=\"{id}\" /%}}\n"));
+    drop(st);
+
+    let (err, msg) = tool(&v, &t, "create_page", json!({ "title": "X", "kind": "database", "embed": true }));
+    assert!(err && msg.as_str().unwrap().contains("needs a parent_id"));
+    let (err, msg) = tool(&v, &t, "create_page", json!({ "title": "X", "kind": "database", "columns": [{ "name": "A", "kind": "money" }] }));
+    assert!(err && msg.as_str().unwrap().contains("\"money\" is unknown"));
+    let (err, _) = tool(&v, &t, "create_page", json!({ "title": "X", "layout": "board" }));
+    assert!(err, "layout is for databases");
+    let (_, plain) = tool(&v, &t, "create_page", json!({ "title": "Plain", "kind": "database" }));
+    assert_eq!(v.state().unwrap().pages[plain["id"].as_str().unwrap()].schema.len(), 4, "the default columns");
+}
+
+#[test]
+fn search_takes_the_query_language_and_stays_in_scope() {
+    let (_d, v) = vault();
+    let work = mk(&v, None, PageKind::Page, "Work", "- [ ] send invoice @2026-12-01");
+    let home = mk(&v, None, PageKind::Page, "Home", "- [ ] send gift @2026-12-01");
+    apply(&v, Change::UpdatePage { id: work.clone(), patch: quire_core::model::PagePatch { tags: Some(vec!["clients".into()]), ..Default::default() } }).unwrap();
+    let (t, _) = tokens::create(&v, "agent", Scope { root: Some(work.clone()), write: false }).unwrap();
+    let (_, r) = tool(&v, &t, "search_pages", json!({ "query": "tag:clients" }));
+    assert_eq!(r["pages"][0]["id"], work.as_str());
+    let (_, r) = tool(&v, &t, "search_pages", json!({ "query": "send is:task" }));
+    assert_eq!(r["count"], 1, "the Home task is out of scope: {r}");
+    assert_eq!(r["tasks"][0]["page_id"], work.as_str());
+    let (err, msg) = tool(&v, &t, "search_pages", json!({ "query": "colour:red" }));
+    assert!(err && msg.as_str().unwrap().contains("does not parse"), "{msg}");
+    let _ = home;
+}
+
+#[test]
+fn read_page_lists_the_page_files() {
+    let (_d, v) = vault();
+    let (t, _) = tokens::create(&v, "agent", Scope { root: None, write: false }).unwrap();
+    let page = mk(&v, None, PageKind::Page, "Docs", "");
+    let f = apply(&v, Change::AddAsset { name: "spec.pdf".into(), mime: "application/pdf".into(), page: Some(page.clone()), bytes: b"%PDF-1.4".to_vec() }).unwrap();
+    let (_, r) = tool(&v, &t, "read_page", json!({ "id": page }));
+    assert_eq!(r["files"][0]["id"], f["id"]);
+    assert_eq!(r["files"][0]["name"], "spec.pdf");
+}

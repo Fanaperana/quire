@@ -17,12 +17,18 @@ use quire_core::Vault;
 use quire_core::change::{self, Change};
 use quire_core::model::{Page, PageKind, PagePatch, PropDef, PropKind};
 use quire_core::query;
+use quire_core::search;
 use quire_core::tokens::{Scope, TokenInfo};
 use quire_core::vault::State as Index;
 use serde_json::{Value, json};
 
 /// The vault the server answers for. `None` while locked: every call then fails.
 pub type Shared = Arc<RwLock<Option<Arc<Vault>>>>;
+
+mod lint;
+
+/// The writing guide every agent can read (`quire_guide`): the one source for the syntax.
+const GUIDE: &str = include_str!("guide.md");
 
 const PROTOCOL: &str = "2025-06-18";
 const MAX_BODY: usize = 2 * 1024 * 1024;
@@ -120,9 +126,13 @@ pub fn dispatch(vault: &Vault, token: &TokenInfo, method: &str, params: &Value) 
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": "quire", "version": env!("CARGO_PKG_VERSION") },
                 "instructions": format!(
-                    "Quire: the user's encrypted notes, docs, projects and tasks, as nested pages (Notion-like). Page bodies are Markdown with \
-                     Markdoc tags; links to other pages are [[page:<id>|Title]]; tasks are '- [ ] text @YYYY-MM-DD !high #tag'. \
-                     A database is a page whose child pages are its rows, with typed columns. Your access: {access}."
+                    "Quire: the user's encrypted notes, docs, projects and tasks, as nested pages (Notion-like). Call quire_guide once \
+                     before you write: it gives the exact syntax the app draws. In short: page bodies are Markdown; tasks are \
+                     '- [ ] text @YYYY-MM-DD !high #tag'; links are [[page:<id>|Title]]; callouts are '{{% callout type=\"tip\" %}}' \
+                     ... '{{% /callout %}}' (note, tip, warning, danger), each tag alone on its line; code blocks are fenced with the \
+                     language. A database is a page whose child pages are its rows, with typed columns. search_pages takes a query \
+                     language (tag:, in:, is:task, due:<=today ...). Writes return 'warnings' for syntax the app cannot draw: fix \
+                     them and write again. Your access: {access}."
                 ),
             }))
         }
@@ -133,6 +143,8 @@ pub fn dispatch(vault: &Vault, token: &TokenInfo, method: &str, params: &Value) 
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             let result = call(vault, token, name, &args);
             Ok(match result {
+                // The guide is Markdown: send it as text, not as a JSON string.
+                Ok(Value::String(text)) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
                 Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }], "isError": false }),
                 Err(msg) => json!({ "content": [{ "type": "text", "text": msg }], "isError": true }),
             })
@@ -147,20 +159,33 @@ fn schema(props: Value, required: &[&str]) -> Value {
 
 fn tools(scope: &Scope) -> Vec<Value> {
     let mut t = vec![
-        json!({ "name": "search_pages", "description": "Search page titles and text. Every word must match; a word like #finance matches the page tag 'finance'.",
+        json!({ "name": "quire_guide", "description": "The full guide to Quire's page format and tools: Markdown, tasks, links, callouts, inline databases, code blocks, databases and the search language. Read it once before you write.",
+            "inputSchema": schema(json!({}), &[]) }),
+        json!({ "name": "search_pages", "description": "Search pages (or tasks). Every word must match. Filters: \"exact phrase\", -word, tag:work, tag:fin*, title:plan, in:Projects, is:page|database|row|favorite|file, is:task|open|done, created:/updated:/due: with 2026-12-31, 2026-12, today, >2026-12-01, <=today or 2026-12-01..2026-12-31. is:task or due: returns tasks.",
             "inputSchema": schema(json!({ "query": { "type": "string" }, "limit": { "type": "integer" } }), &["query"]) }),
         json!({ "name": "list_pages", "description": "The page tree you may see: id, title, kind (page or database), parent. Give parent_id for the pages directly under one page.",
             "inputSchema": schema(json!({ "parent_id": { "type": "string" } }), &[]) }),
-        json!({ "name": "read_page", "description": "One page: title, Markdown body, properties (for a database row), its sub-pages, and for a database its columns and rows.",
+        json!({ "name": "read_page", "description": "One page: title, tags, Markdown body, properties (for a database row), its sub-pages and files (attachments, with ids to link), and for a database its columns and rows.",
             "inputSchema": schema(json!({ "id": { "type": "string" } }), &["id"]) }),
         json!({ "name": "list_tasks", "description": "Tasks across the pages you may see: checklist items and database rows with a status and a due date. Open tasks only unless include_done.",
             "inputSchema": schema(json!({ "include_done": { "type": "boolean" }, "due_before": { "type": "string", "description": "YYYY-MM-DD" } }), &[]) }),
     ];
     if scope.write {
         t.extend([
-            json!({ "name": "create_page", "description": "Create a page (or a database with kind 'database'). Without parent_id it goes at the top of your access. For a row in a database, use add_row.",
-                "inputSchema": schema(json!({ "title": { "type": "string" }, "body": { "type": "string", "description": "Markdown" }, "parent_id": { "type": "string" }, "kind": { "type": "string", "enum": ["page", "database"] } }), &["title"]) }),
-            json!({ "name": "update_page", "description": "Change a page's title, body or tags. 'body' replaces the text; 'append' adds Markdown at the end; 'tags' replaces the page's tags (lowercase words such as finance or q1-launch).",
+            json!({ "name": "create_page", "description": "Create a page, or a database with kind 'database'. Without parent_id it goes at the top of your access. For a row in a database, use add_row. A database takes optional columns, a layout, and embed: true to show it inside its parent page. Returns warnings for syntax the app cannot draw.",
+                "inputSchema": schema(json!({
+                    "title": { "type": "string" },
+                    "body": { "type": "string", "description": "Markdown (see quire_guide)" },
+                    "parent_id": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["page", "database"] },
+                    "columns": { "type": "array", "description": "Database columns. Without it: Status, Priority, Due, Tags.", "items": { "type": "object", "properties": {
+                        "name": { "type": "string" },
+                        "kind": { "type": "string", "enum": ["text", "number", "select", "multi_select", "status", "date", "checkbox", "person", "url"] },
+                        "options": { "type": "array", "items": { "type": "string" } } }, "required": ["name", "kind"] } },
+                    "layout": { "type": "string", "enum": ["table", "board", "list", "calendar"] },
+                    "embed": { "type": "boolean", "description": "Add {% database id=\"...\" /%} to the end of the parent page" }
+                }), &["title"]) }),
+            json!({ "name": "update_page", "description": "Change a page's title, body or tags. 'body' replaces the text; 'append' adds Markdown at the end; 'tags' replaces the page's tags (lowercase words such as finance or q1-launch). Returns warnings for syntax the app cannot draw.",
                 "inputSchema": schema(json!({ "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "append": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }), &["id"]) }),
             json!({ "name": "set_task", "description": "Tick or untick a checklist task. 'line' and 'text' come from list_tasks; with 'text' the task is found even after the page changed, and a task that is gone is refused.",
                 "inputSchema": schema(json!({ "page_id": { "type": "string" }, "line": { "type": "integer" }, "text": { "type": "string" }, "done": { "type": "boolean" } }), &["page_id", "line", "done"]) }),
@@ -259,22 +284,86 @@ fn props_patch(db: &Page, input: &Value) -> Result<PropsPatch, String> {
     Ok((out, changed.then_some(schema)))
 }
 
+fn task_json(t: &quire_core::tasks::Task) -> Value {
+    json!({ "page_id": t.page, "page_title": t.page_title, "line": t.line, "text": t.text, "done": t.done, "due": t.due, "priority": t.priority, "tags": t.tags })
+}
+
+/// Add `warnings` to a write's answer when the text it saved has syntax the app cannot draw.
+fn with_warnings(vault: &Vault, scope: &Scope, out: &mut Value, body: &str) -> Result<(), String> {
+    let st = vault.state().map_err(e)?;
+    let warnings = lint::check(&st, scope, body);
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
+    Ok(())
+}
+
+const OPTION_COLORS: &[&str] = &["gray", "blue", "green", "amber", "red", "purple", "pink", "teal"];
+
+/// `[{ "name": "Amount", "kind": "number", "options": [...] }]` into database columns, with ids
+/// made from the names (unique, as the store requires).
+fn columns(input: &Value) -> Result<Vec<PropDef>, String> {
+    let list = input.as_array().ok_or("columns must be a list of { name, kind, options }")?;
+    let mut out: Vec<PropDef> = Vec::new();
+    for c in list {
+        let name = c.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).ok_or("every column needs a name")?;
+        let kind_name = c.get("kind").and_then(Value::as_str).unwrap_or("text");
+        let kind: PropKind = serde_json::from_value(json!(kind_name))
+            .map_err(|_| format!("column \"{name}\": kind \"{kind_name}\" is unknown; use text, number, select, multi_select, status, date, checkbox, person or url"))?;
+        let options = c
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|o| o.iter().filter_map(Value::as_str).enumerate().map(|(i, n)| quire_core::model::SelectOption { name: n.into(), color: OPTION_COLORS[i % OPTION_COLORS.len()].into() }).collect())
+            .unwrap_or_default();
+        if kind == PropKind::Status && c.get("options").is_none() {
+            return Err(format!("column \"{name}\": a status column needs options, such as [\"To do\", \"Doing\", \"Done\"]"));
+        }
+        let base: String = name.to_lowercase().chars().map(|ch| if ch.is_alphanumeric() { ch } else { '_' }).collect();
+        let mut id = base.clone();
+        let mut k = 2;
+        while out.iter().any(|d| d.id == id) {
+            id = format!("{base}_{k}");
+            k += 1;
+        }
+        out.push(PropDef { id, name: name.into(), kind, options });
+    }
+    Ok(out)
+}
+
 fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value, String> {
     let scope = &token.scope;
     let by = Some(format!("agent:{}", token.name));
     let by = by.as_deref();
     let apply = |c: Change| change::apply_as(vault, by, c).map_err(e);
     match name {
+        "quire_guide" => Ok(Value::String(GUIDE.into())),
         "search_pages" => {
             let st = vault.state().map_err(e)?;
             let limit = a.get("limit").and_then(Value::as_u64).unwrap_or(20).min(100) as usize;
-            let hits: Vec<Value> = query::search(&st, arg(a, "query").unwrap_or_default(), 500)
+            // Ask for more than the limit: hits outside the caller's access are dropped after.
+            let found = search::run(&st, arg(a, "query").unwrap_or_default(), 500);
+            if let Some(err) = found.error {
+                return Err(format!("the query does not parse: {err}"));
+            }
+            let pages: Vec<Value> = found
+                .pages
                 .into_iter()
                 .filter(|h| st.pages.get(&h.page.id).is_some_and(|p| scope.allows(&st, p)))
                 .take(limit)
-                .map(|h| json!({ "id": h.page.id, "title": h.page.title, "kind": h.page.kind, "snippet": h.snippet }))
+                .map(|h| {
+                    let mut v = json!({ "id": h.page.id, "title": h.page.title, "kind": h.page.kind, "snippet": h.snippet });
+                    if let Some(f) = h.file {
+                        v["file"] = json!(f);
+                    }
+                    v
+                })
                 .collect();
-            Ok(json!({ "count": hits.len(), "pages": hits }))
+            let tasks: Vec<Value> = found.tasks.into_iter().filter(|h| st.pages.get(&h.task.page).is_some_and(|p| scope.allows(&st, p))).take(limit).map(|h| task_json(&h.task)).collect();
+            let mut out = json!({ "count": pages.len() + tasks.len(), "pages": pages });
+            if !tasks.is_empty() {
+                out["tasks"] = json!(tasks);
+            }
+            Ok(out)
         }
         "list_pages" => {
             let st = vault.state().map_err(e)?;
@@ -301,6 +390,15 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
             } else {
                 v["sub_pages"] = json!(st.pages.values().filter(|c| c.parent.as_deref() == Some(p.id.as_str()) && scope.allows(&st, c)).map(brief).collect::<Vec<_>>());
             }
+            let files: Vec<Value> = st
+                .assets
+                .values()
+                .filter(|f| f.page.as_deref() == Some(p.id.as_str()) && f.deleted_at.is_none() && !f.purged)
+                .map(|f| json!({ "id": f.id, "name": f.name, "mime": f.mime, "size": f.size }))
+                .collect();
+            if !files.is_empty() {
+                v["files"] = json!(files);
+            }
             Ok(v)
         }
         "list_tasks" => {
@@ -312,7 +410,7 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
                 .filter(|t| st.pages.get(&t.page).is_some_and(|p| scope.allows(&st, p)))
                 .filter(|t| all || !t.done)
                 .filter(|t| before.is_none_or(|b| t.due.as_deref().is_some_and(|d| d < b)))
-                .map(|t| json!({ "page_id": t.page, "page_title": t.page_title, "line": t.line, "text": t.text, "done": t.done, "due": t.due, "priority": t.priority, "tags": t.tags }))
+                .map(|t| task_json(&t))
                 .collect();
             Ok(json!({ "count": tasks.len(), "tasks": tasks }))
         }
@@ -329,16 +427,44 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
                 None => scope.root.clone(),
             };
             let kind = if arg(a, "kind") == Some("database") { PageKind::Database } else { PageKind::Page };
-            let r = apply(Change::CreatePage {
-                parent,
-                kind,
-                title: arg(a, "title").unwrap_or_default().into(),
-                icon: None,
-                body: a.get("body").and_then(Value::as_str).unwrap_or_default().into(),
-                props: BTreeMap::new(),
-                schema: vec![],
-            })?;
-            Ok(json!({ "id": r["id"], "created": true }))
+            let body = a.get("body").and_then(Value::as_str).unwrap_or_default();
+            if body.len() > MAX_BODY {
+                return Err("the page text is larger than 2 MB".into());
+            }
+            let database = kind == PageKind::Database;
+            let embed = a.get("embed").and_then(Value::as_bool).unwrap_or(false);
+            if !database && (a.get("columns").is_some() || a.get("layout").is_some() || embed) {
+                return Err("columns, layout and embed are for kind \"database\"".into());
+            }
+            if embed && parent.is_none() {
+                return Err("embed needs a parent_id: the page to show the database in".into());
+            }
+            let schema = match a.get("columns") {
+                Some(c) if database => columns(c)?,
+                _ => vec![],
+            };
+            let layout = match arg(a, "layout") {
+                None => None,
+                Some(l @ ("table" | "board" | "list" | "calendar")) => Some(l),
+                Some(other) => return Err(format!("layout \"{other}\" is unknown; use table, board, list or calendar")),
+            };
+            let r = apply(Change::CreatePage { parent: parent.clone(), kind, title: arg(a, "title").unwrap_or_default().into(), icon: None, body: body.into(), props: BTreeMap::new(), schema })?;
+            let id = r["id"].as_str().unwrap_or_default().to_string();
+            if let Some(layout) = layout {
+                apply(Change::UpdatePage { id: id.clone(), patch: PagePatch { view: Some(json!({ "layout": layout })), ..Default::default() } })?;
+            }
+            if embed && let Some(parent) = parent {
+                let host = visible(&*vault.state().map_err(e)?, scope, &parent)?;
+                let sep = if host.body.is_empty() || host.body.ends_with('\n') { "" } else { "\n" };
+                let body = format!("{}{sep}{{% database id=\"{id}\" /%}}\n", host.body);
+                apply(Change::UpdatePage { id: parent, patch: PagePatch { body: Some(body), ..Default::default() } })?;
+            }
+            let mut out = json!({ "id": id, "created": true });
+            if embed {
+                out["embedded"] = json!(true);
+            }
+            with_warnings(vault, scope, &mut out, body)?;
+            Ok(out)
         }
         "update_page" if scope.write => {
             let p = visible(&*vault.state().map_err(e)?, scope, arg(a, "id").unwrap_or_default())?;
@@ -351,8 +477,12 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
                 return Err("the page text is larger than 2 MB".into());
             }
             let tags = a.get("tags").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>());
-            apply(Change::UpdatePage { id: p.id.clone(), patch: PagePatch { title: a.get("title").and_then(Value::as_str).map(String::from), body, tags, ..Default::default() } })?;
-            Ok(json!({ "id": p.id, "updated": true }))
+            apply(Change::UpdatePage { id: p.id.clone(), patch: PagePatch { title: a.get("title").and_then(Value::as_str).map(String::from), body: body.clone(), tags, ..Default::default() } })?;
+            let mut out = json!({ "id": p.id, "updated": true });
+            if let Some(body) = &body {
+                with_warnings(vault, scope, &mut out, body)?;
+            }
+            Ok(out)
         }
         "set_task" if scope.write => {
             let p = visible(&*vault.state().map_err(e)?, scope, arg(a, "page_id").unwrap_or_default())?;
@@ -379,7 +509,9 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
                 props,
                 schema: vec![],
             })?;
-            Ok(json!({ "id": r["id"], "created": true }))
+            let mut out = json!({ "id": r["id"], "created": true });
+            with_warnings(vault, scope, &mut out, a.get("body").and_then(Value::as_str).unwrap_or_default())?;
+            Ok(out)
         }
         "update_row" if scope.write => {
             let st = vault.state().map_err(e)?;
