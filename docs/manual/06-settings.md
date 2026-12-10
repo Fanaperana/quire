@@ -125,9 +125,31 @@ claude mcp add --transport http quire http://127.0.0.1:47834/mcp --header "Autho
 > **Treat a token like a password.** Anyone with it can use the vault within its limits while the
 > vault is unlocked. Revoke a token you no longer use with the bin icon next to it.
 
-Agent tools: `search_pages`, `list_pages`, `read_page`, `list_tasks`, and with write access
-`create_page`, `update_page`, `set_task`, `add_row`, `update_row` and `trash_page`. Changes by an
-agent show in the open window at once.
+Agent tools: `quire_guide`, `search_pages`, `list_pages`, `read_page`, `list_tasks`, and with
+write access `create_page`, `update_page`, `set_task`, `add_row`, `update_row` and `trash_page`.
+Changes by an agent show in the open window at once.
+
+### What an agent knows
+
+You do not need to teach an agent Quire's format. When it connects, Quire tells it the rules in
+short and points it to `quire_guide`, the full guide: every Markdown element, tasks, links,
+callouts, code blocks, inline databases, database columns and the search language. The guide is
+[crates/mcp/src/guide.md](../../crates/mcp/src/guide.md) in the source.
+
+Each write returns **warnings** for text the app cannot draw: a callout that is not closed, an
+unknown callout type, a link to a page, file or database that does not exist, a code block with no
+closing fence. The agent fixes the text and writes again. The text is saved either way.
+
+Ask in plain words. For example:
+
+- "Add a note 'Supplier call' under Projects with a warning callout about the deadline and a
+  checklist of next steps due Friday."
+- "Read my page 'Q1 plan' and list the open tasks with their due dates."
+- "Find notes tagged clients that changed this month." (The agent searches with
+  `tag:clients updated:2026-12`.)
+- "Make a database 'Reading list' inside my page 'Books' with Title, Author, Status (To read,
+  Reading, Done), shown as a board, and add three books."
+- "Append a Rust code block with this function to my page 'Snippets'."
 
 ## Activity
 

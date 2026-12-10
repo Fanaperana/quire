@@ -84,6 +84,8 @@ Each feature links to its chapter in the [manual](docs/manual/README.md).
 - **[Agents over MCP](docs/manual/06-settings.md#agents-mcp).** A server on `127.0.0.1:47834`.
   Each token is limited to one page and everything under it (or the whole vault), read-only or
   read-write; other pages do not exist for that agent. Agent changes go through the same change log.
+  Agents read [a full guide](crates/mcp/src/guide.md) to the page format (`quire_guide`), search
+  with the query language, and get warnings back when they write a block the app cannot draw.
 - **[Security](docs/manual/06-settings.md#security).** Passphrase plus a recovery key shown once,
   auto-lock after idle time, passphrase change, and an encrypted
   [activity log](docs/manual/06-settings.md#activity) that never holds page text.
@@ -197,7 +199,7 @@ shows:
 claude mcp add --transport http quire http://127.0.0.1:47834/mcp --header "Authorization: Bearer qk_…"
 ```
 
-Tools: `search_pages`, `list_pages`, `read_page`, `list_tasks`, and with write access
+Tools: `quire_guide`, `search_pages`, `list_pages`, `read_page`, `list_tasks`, and with write access
 `create_page`, `update_page` (replace or append), `set_task`, `add_row`, `update_row` (by column
 name), `trash_page`. The server answers only while the vault is unlocked.
 
