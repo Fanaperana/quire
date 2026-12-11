@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AboutSection } from '@/components/about-settings';
 import { AgentsSection } from '@/components/agents';
 import { AppearanceSettings } from '@/components/appearance-settings';
+import { TextColorSettings } from '@/components/text-color-settings';
 import { BackupSection, ExportSection } from '@/components/backup-settings';
 import { ActivityView } from '@/pages/activity';
 import { formatBytes } from '@/components/asset-viewer';
@@ -155,9 +156,14 @@ export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {
             )}
 
             {current.id === 'appearance' && (
-              <Section>
-                <AppearanceSettings />
-              </Section>
+              <div className="space-y-3">
+                <Section>
+                  <AppearanceSettings />
+                </Section>
+                <Section>
+                  <TextColorSettings />
+                </Section>
+              </div>
             )}
 
             {current.id === 'agents' && (

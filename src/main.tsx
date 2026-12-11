@@ -6,10 +6,12 @@ import { TooltipProvider } from './components/ui';
 import './index.css';
 import { applyAppearance, loadAppearance, saveAppearance, stepScale } from './lib/appearance';
 import { ConfirmProvider } from './lib/confirm';
+import { applyTextColors, loadTextColors } from './lib/text-colors';
 import { applyTheme, storedTheme } from './lib/theme';
 import { ToastProvider } from './lib/toast';
 
 applyAppearance(loadAppearance());
+applyTextColors(loadTextColors());
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(storedTheme()));
 // Ctrl/⌘ + = / - / 0: UI scale, saved like the Settings choice.
 window.addEventListener('keydown', (e) => {

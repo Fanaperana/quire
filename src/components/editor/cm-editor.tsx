@@ -31,10 +31,11 @@ import { findTables } from './md-table';
 import './editor.css';
 
 const highlight = HighlightStyle.define([
-  { tag: t.strong, fontWeight: '650' },
-  { tag: t.emphasis, fontStyle: 'italic' },
-  { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--faint)' },
-  { tag: t.link, color: 'var(--signal)', textDecoration: 'underline' },
+  // Colours come from Settings → Appearance → Text colours (`lib/text-colors.ts`), with today's as the fallback.
+  { tag: t.strong, fontWeight: '650', color: 'var(--pg-bold, inherit)' },
+  { tag: t.emphasis, fontStyle: 'italic', color: 'var(--pg-italic, inherit)' },
+  { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--pg-strike, var(--faint))' },
+  { tag: t.link, color: 'var(--pg-link, var(--signal))', textDecoration: 'underline' },
   { tag: t.url, color: 'var(--faint)' },
   // Size and colour for inline code come from `.pg-icode`: a fence with no language is monospace too.
   { tag: t.monospace, fontFamily: 'var(--font-mono)' },
