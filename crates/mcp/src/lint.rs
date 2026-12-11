@@ -142,6 +142,20 @@ fn tag_line(st: &State, scope: &Scope, n: usize, line: &str, open: &mut Open, ou
     }
 }
 
+/// `[[Title]]`: the app draws it only when the title has no `:` or `|` (`LINK_RE` in `links.ts`),
+/// and crosses it out when no page has that title.
+fn title_link(st: &State, scope: &Scope, n: usize, inner: &str, out: &mut Vec<String>) {
+    let title = inner.trim();
+    if title.is_empty() {
+        return;
+    }
+    if title.contains(':') || title.contains('|') {
+        out.push(format!("line {n}: [[{title}]] shows as plain text: a title link cannot hold : or |. Link it as [[page:<id>|Label]] instead"));
+    } else if !st.pages.values().any(|p| p.title.eq_ignore_ascii_case(title) && scope.allows(st, p)) {
+        out.push(format!("line {n}: no page is titled \"{title}\"; the link will show crossed out"));
+    }
+}
+
 /// The value of `name="value"` in a tag's attributes.
 fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     let key = format!("{name}=\"");
@@ -149,29 +163,40 @@ fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     attrs[start..].find('"').map(|end| &attrs[start..start + end])
 }
 
-/// `[[page:…]]`, `[[file:…]]`, `[[Title]]` and `![…](asset:…)` that point at nothing.
+/// `[[page:…]]`, `[[file:…]]`, `[[Title]]` and `![…](asset:…)` that point at nothing, and links
+/// the app would not draw. A table row splits its cells on every `|` (`md-table.ts`), so a link
+/// in a cell writes its label pipe as `\|`; outside a table the pipe stays plain (`links.ts`).
 fn links(st: &State, scope: &Scope, n: usize, line: &str, out: &mut Vec<String>) {
+    let table = line.trim_start().starts_with('|');
     let mut rest = line;
     while let Some(a) = rest.find("[[") {
         let after = &rest[a + 2..];
         let Some(z) = after.find("]]") else { break };
         let inner = &after[..z];
         rest = &after[z + 2..];
-        if let Some(target) = inner.strip_prefix("page:") {
-            let id = target.split('|').next().unwrap_or_default().trim();
+        let (kind, target) = match (inner.strip_prefix("page:"), inner.strip_prefix("file:")) {
+            (Some(t), _) => ("page", t),
+            (_, Some(t)) => ("file", t),
+            _ => {
+                title_link(st, scope, n, inner, out);
+                continue;
+            }
+        };
+        let (id, pipe) = match target.find('|') {
+            Some(i) => (target[..i].trim_end_matches('\\').trim(), Some(target[..i].ends_with('\\'))),
+            None => (target.trim(), None),
+        };
+        match (table, pipe) {
+            (true, Some(false)) => out.push(format!("line {n}: in a table, the | inside [[{kind}:{id}|…]] starts a new cell; write [[{kind}:{id}\\|Label]] (or [[Exact page title]])")),
+            (false, Some(true)) => out.push(format!("line {n}: write [[{kind}:{id}|Label]] with a plain | here; \\| is only for links inside a table")),
+            _ => {}
+        }
+        if kind == "page" {
             if !st.pages.get(id).is_some_and(|p| scope.allows(st, p)) {
                 out.push(format!("line {n}: no page with id {id}; find the id with search_pages or list_pages"));
             }
-        } else if let Some(target) = inner.strip_prefix("file:") {
-            let id = target.split('|').next().unwrap_or_default().trim();
-            if !file_visible(st, scope, id) {
-                out.push(format!("line {n}: no file with id {id}; read_page lists a page's files"));
-            }
-        } else if !inner.contains('|') && !inner.contains(':') && !inner.trim().is_empty() {
-            let title = inner.trim();
-            if !st.pages.values().any(|p| p.title.eq_ignore_ascii_case(title) && scope.allows(st, p)) {
-                out.push(format!("line {n}: no page is titled \"{title}\"; the link will show crossed out"));
-            }
+        } else if !file_visible(st, scope, id) {
+            out.push(format!("line {n}: no file with id {id}; read_page lists a page's files"));
         }
     }
     let mut rest = line;

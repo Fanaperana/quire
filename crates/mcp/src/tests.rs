@@ -147,6 +147,26 @@ fn writes_warn_about_text_the_app_cannot_draw() {
 }
 
 #[test]
+fn links_in_tables_escape_their_pipe() {
+    let (_d, v) = vault();
+    let (t, _) = tokens::create(&v, "Claude", Scope { root: None, write: true }).unwrap();
+    let other = mk(&v, None, PageKind::Page, "Budget", "");
+    let good = format!("| Page | Note |\n| --- | --- |\n| [[page:{other}\\|Budget]] | [[Budget]] |\n\n[[page:{other}|Budget]]\n");
+    let (_, r) = tool(&v, &t, "create_page", json!({ "title": "Good", "body": good }));
+    assert!(r.get("warnings").is_none(), "escaped pipes in cells are clean: {r}");
+
+    let bad = format!("| Page | Note |\n| --- | --- |\n| [[page:{other}|Budget]] | x |\n[[page:{other}\\|Budget]]\n[[Plan: Q1]] [[Budget|alias]]\n");
+    let (_, r) = tool(&v, &t, "create_page", json!({ "title": "Bad", "body": bad }));
+    let w: Vec<String> = r["warnings"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    let has = |line: &str, part: &str| assert!(w.iter().any(|x| x.starts_with(line) && x.contains(part)), "{line} {part}: {w:?}");
+    has("line 3:", "starts a new cell");
+    has("line 4:", "only for links inside a table");
+    has("line 5:", "[[Plan: Q1]] shows as plain text");
+    has("line 5:", "[[Budget|alias]] shows as plain text");
+    assert!(!w.iter().any(|x| x.contains("no page with id")), "the id is read without the backslash: {w:?}");
+}
+
+#[test]
 fn grids_need_columns_and_closing_tags() {
     let (_d, v) = vault();
     let (t, _) = tokens::create(&v, "Claude", Scope { root: None, write: true }).unwrap();

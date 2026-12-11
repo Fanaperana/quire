@@ -79,6 +79,8 @@ Rules:
   One header row, then the `| --- |` row. Cells take inline Markdown: `**bold**`, `*italic*`,
   `` `code` ``, `~~strike~~`, links and page links. A row stays on one line: write `<br>` for a
   line break in a cell, and `- a<br>- b` for a list in a cell. Write `\|` for a pipe in a cell.
+  Every plain `|` starts a new cell, including the one in a page link, so a page link in a cell
+  is `[[page:<id>\|Label]]`. Outside a table, write the plain `[[page:<id>|Label]]`.
 
 ### Code blocks
 
@@ -132,6 +134,8 @@ A checklist line is a task. It shows in Tasks and in the Calendar.
 
 - `[[page:<id>|Label]]`: a chip that opens the page. Use the real id.
 - `[[Exact page title]]`: a link to the page with that title (crossed out if there is none).
+  Only for titles without `:` or `|`; anything else shows as plain text, so use `[[page:<id>|Label]]`.
+- In a table cell, write a page or file link's pipe as `\|`: `[[page:<id>\|Label]]`.
 - `[[file:<id>|name.pdf]]`: a chip that opens an attachment.
 - `![caption](asset:<id>)`: an image stored in the vault.
 - `![caption](https://…)`: an image on the web. It shows only after the user clicks "Load
