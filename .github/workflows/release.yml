@@ -55,6 +55,23 @@ jobs:
             exit 1
           fi
 
+      # Each tag carries its own notes in docs/releases/<tag>.md: they open the release text, and
+      # installed apps show that text in Settings -> About when they offer the update.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          f="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ ! -f "$f" ]; then
+            echo "::error title=No release notes::Add $f before tagging."
+            exit 1
+          fi
+          {
+            echo 'text<<QUIRE_NOTES_EOF'
+            if [ -f "$f" ]; then cat "$f"; echo; fi
+            echo 'QUIRE_NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
       # On a tag, tauri-action creates the release (once) and uploads this system's installers,
       # their .sig files and latest.json to it.
       - uses: tauri-apps/tauri-action@v0
@@ -73,6 +90,7 @@ jobs:
           releaseDraft: false
           prerelease: false
           releaseBody: |
+            ${{ steps.notes.outputs.text }}
             Encrypted, local-first notes, docs, databases and tasks.
 
             **Install**
