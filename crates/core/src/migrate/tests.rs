@@ -20,6 +20,20 @@ fn old_records_upgrade_and_newer_ones_are_refused() {
     assert!(matches!(upgrade(newer, "n"), Err(Error::Newer(_))));
 }
 
+/// Format 2 adds attachment tags: a format-1 attachment reads with none, and an attachment
+/// with tags is written as format 2, which a format-1 app refuses instead of dropping them.
+#[test]
+fn format_2_adds_attachment_tags() {
+    let old = json!({ "type": "asset", "id": "f", "name": "a.pdf", "mime": "application/pdf", "size": 1, "blob": "b", "page": null, "created_at": "x", "record_format": 1 });
+    let up = upgrade(old, "n").unwrap();
+    assert!(up.get("tags").is_none());
+    let a: crate::model::Object = serde_json::from_value(up).unwrap();
+    let crate::model::Object::Asset(a) = a else { panic!("an asset") };
+    assert!(a.tags.is_empty());
+    assert_eq!(SCHEMA, 2);
+    assert_eq!(stamp(json!({ "type": "asset", "tags": ["x"] }))[FIELD], 2);
+}
+
 /// The vault in `tests/fixtures/vault-format-1`, made by the app before record formats existed
 /// (December 2026), copied so the test never changes it.
 fn fixture() -> (tempfile::TempDir, PathBuf) {

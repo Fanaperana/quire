@@ -395,7 +395,13 @@ fn call(vault: &Vault, token: &TokenInfo, name: &str, a: &Value) -> Result<Value
                 .assets
                 .values()
                 .filter(|f| f.page.as_deref() == Some(p.id.as_str()) && f.deleted_at.is_none() && !f.purged)
-                .map(|f| json!({ "id": f.id, "name": f.name, "mime": f.mime, "size": f.size }))
+                .map(|f| {
+                    let mut o = json!({ "id": f.id, "name": f.name, "mime": f.mime, "size": f.size });
+                    if !f.tags.is_empty() {
+                        o["tags"] = json!(f.tags);
+                    }
+                    o
+                })
                 .collect();
             if !files.is_empty() {
                 v["files"] = json!(files);

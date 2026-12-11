@@ -99,6 +99,10 @@ pub struct Asset {
     /// Name of the encrypted blob that holds the bytes.
     pub blob: String,
     pub page: Option<String>,
+    /// Tags, normalised like a page's (`tags::normalize`), in the order they were added.
+    /// Added in record format 2 (`migrate::SCHEMA`): an older app must not drop them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     pub created_at: String,
     /// The text inside the file (a PDF's text layer), for search. `Some("")` = read, no text.
     /// Kept in the encrypted object, like a page's text.

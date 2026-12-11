@@ -3,6 +3,7 @@
 import { ArrowUpRight, Download, File, FileText, Image as ImageIcon, Maximize2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AssetViewer, formatBytes, useSaveAsset } from '@/components/asset-viewer';
+import { TagEditor } from '@/components/tag-editor';
 import { Button, Tip } from '@/components/ui';
 import { api, assetUrl, type AssetInfo } from '@/lib/api';
 import { useApp } from '@/lib/store';
@@ -11,7 +12,7 @@ import { relative } from '@/lib/utils';
 const PdfPages = lazy(() => import('@/components/pdf/pdf-pages').then((m) => ({ default: m.PdfPages })));
 
 export function FilePeek({ id }: { id: string }) {
-  const { version, go, closePeek } = useApp();
+  const { version, go, closePeek, change } = useApp();
   const saveAsset = useSaveAsset();
   const [asset, setAsset] = useState<AssetInfo | null | undefined>(undefined);
   const [full, setFull] = useState(false);
@@ -77,6 +78,7 @@ export function FilePeek({ id }: { id: string }) {
             <ArrowUpRight className="size-3 shrink-0" />
           </button>
         )}
+        <TagEditor on="file" tags={asset.tags} onChange={(tags) => void change({ op: 'set_asset_tags', asset: asset.id, tags })} />
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-muted/40 p-4" onDoubleClick={() => setFull(true)}>

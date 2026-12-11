@@ -1,6 +1,6 @@
-// Tags: pick one or more tags to see every page that has all of them (and checklist tasks with
-// those #tags). Rename or remove a tag across the vault.
-import { MoreHorizontal, Pencil, Tag, Trash2, X } from 'lucide-react';
+// Tags: pick one or more tags to see every page and file that has all of them (and checklist
+// tasks with those #tags). Rename or remove a tag across the vault.
+import { FileText, MoreHorizontal, Paperclip, Pencil, Tag, Trash2, X } from 'lucide-react';
 import { ActionContextMenu, ActionDropdown, type MenuAction } from '@/components/action-menu';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { PageContextMenu } from '@/components/page-menu';
@@ -8,32 +8,35 @@ import { PageHover } from '@/components/page-preview';
 import { PageFrame } from '@/components/shell';
 import { Button, Dialog, Empty, Field, Input, SectionLabel, TagPill } from '@/components/ui';
 import { useAllTags } from '@/components/tag-editor';
-import { api, type PageSummary } from '@/lib/api';
+import { api, type AssetInfo, type PageSummary } from '@/lib/api';
 import { PageIcon } from '@/lib/icons';
 import { useApp } from '@/lib/store';
 import { cn, plural, relative } from '@/lib/utils';
 import { TaskRow, useTasks } from './tasks';
 
 export function TagsScreen({ selected }: { selected: string[] }) {
-  const { go, version, byId, openPeek, change } = useApp();
+  const { go, version, byId, openPeek, openFilePeek, change } = useApp();
   const all = useAllTags();
   const tasks = useTasks();
   const [pages, setPages] = useState<PageSummary[] | null>(null);
+  const [files, setFiles] = useState<AssetInfo[]>([]);
   const [q, setQ] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const tagActions = (name: string): MenuAction[] => [
     { label: 'Rename…', icon: Pencil, run: () => setRenaming(name) },
-    { label: 'Remove from all pages…', icon: Trash2, danger: true, run: () => setRemoving(name) },
+    { label: 'Remove from everything…', icon: Trash2, danger: true, run: () => setRemoving(name) },
   ];
 
   useEffect(() => {
     let live = true;
     if (!selected.length) {
       setPages(null);
+      setFiles([]);
       return;
     }
     void api.pagesWithTags(selected).then((p) => live && setPages(p), () => live && setPages([]));
+    void api.files(false).then((f) => live && setFiles(f.filter((a) => selected.every((t) => a.tags.includes(t)))), () => live && setFiles([]));
     return () => {
       live = false;
     };
@@ -63,7 +66,7 @@ export function TagsScreen({ selected }: { selected: string[] }) {
                     <span className={cn('group inline-flex items-center rounded-md border', on ? 'border-signal/50 bg-signal-soft' : 'border-border bg-card')}>
                       <button onClick={() => toggle(t.name)} aria-pressed={on} className="flex h-7 items-center gap-1.5 pl-1.5 pr-1 text-[12.5px]">
                         <TagPill tag={t.name} />
-                        <span className="tabular-nums text-faint">{t.pages}</span>
+                        <span className="tabular-nums text-faint">{t.pages + t.files}</span>
                       </button>
                       <ActionDropdown actions={tagActions(t.name)} label={`Actions for #${t.name}`} className="mr-0.5 flex size-5 items-center justify-center rounded text-faint opacity-0 outline-none hover:bg-hover hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100">
                         <MoreHorizontal className="size-3.5" />
@@ -118,6 +121,30 @@ export function TagsScreen({ selected }: { selected: string[] }) {
             </section>
           )}
 
+          {files.length > 0 && (
+            <section>
+              <SectionLabel right={<span className="tabular-nums">{files.length}</span>}>Files tagged {selected.map((t) => `#${t}`).join(' + ')}</SectionLabel>
+              <div className="divide-y divide-border rounded-lg border border-border">
+                {files.map((a) => (
+                  <button key={a.id} onClick={() => openFilePeek(a.id)} className="flex h-10 w-full items-center gap-2 px-3 text-left text-[13px] hover:bg-hover">
+                    {a.mime === 'application/pdf' ? <FileText className="size-4 shrink-0 text-red" /> : <Paperclip className="size-4 shrink-0 text-green" />}
+                    <span className="min-w-0 truncate font-medium">{a.name}</span>
+                    {a.page_title && <span className="min-w-0 shrink truncate text-[12px] text-faint">on {a.page_title}</span>}
+                    <span className="ml-auto flex shrink-0 items-center gap-1">
+                      {a.tags
+                        .filter((t) => !selected.includes(t))
+                        .slice(0, 3)
+                        .map((t) => (
+                          <TagPill key={t} tag={t} />
+                        ))}
+                    </span>
+                    <span className="w-20 shrink-0 text-right text-[11.5px] text-faint">{relative(a.created_at)}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {taggedTasks.length > 0 && (
             <section>
               <SectionLabel right={<span className="tabular-nums">{taggedTasks.length}</span>}>Open tasks with {selected.map((t) => `#${t}`).join(' + ')}</SectionLabel>
@@ -137,9 +164,9 @@ export function TagsScreen({ selected }: { selected: string[] }) {
           if (renaming && selected.includes(renaming)) go({ name: 'tags', tags: selected.map((t) => (t === renaming ? to : t)) });
         }}
       />
-      <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title={`Remove #${removing ?? ''} from every page?`}>
+      <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title={`Remove #${removing ?? ''} from every page and file?`}>
         <p className="mb-4 text-[13px] text-muted-foreground">
-          The pages stay; only the tag goes. {plural(all.find((t) => t.name === removing)?.pages ?? 0, 'page')} {(all.find((t) => t.name === removing)?.pages ?? 0) === 1 ? 'has' : 'have'} it. Checklist <code className="font-mono text-[12px]">#tags</code> in page text are not touched.
+          The pages and files stay; only the tag goes. {plural(all.find((t) => t.name === removing)?.pages ?? 0, 'page')} and {plural(all.find((t) => t.name === removing)?.files ?? 0, 'file')} have it. Checklist <code className="font-mono text-[12px]">#tags</code> in page text are not touched.
         </p>
         <div className="flex justify-end gap-2">
           <Button size="md" onClick={() => setRemoving(null)}>
@@ -176,7 +203,7 @@ function RenameTag({ from, onClose, onDone }: { from: string | null; onClose(): 
     }
   };
   return (
-    <Dialog open={!!from} onOpenChange={(o) => !o && onClose()} title={`Rename #${from ?? ''}`} description="Every page with this tag gets the new name. If the new name is already a tag, the two merge.">
+    <Dialog open={!!from} onOpenChange={(o) => !o && onClose()} title={`Rename #${from ?? ''}`} description="Every page and file with this tag gets the new name. If the new name is already a tag, the two merge.">
       <form onSubmit={(e) => void submit(e)} className="space-y-3">
         <Field label="New name">
           <Input autoFocus value={to} onChange={(e) => setTo(e.target.value)} />

@@ -8,25 +8,43 @@ use super::write::*;
 
 use super::versions::keep_versions;
 
-/// Replace (or drop) one tag on every live page that has it. Returns how many pages changed.
-pub(super) fn retag(v: &Vault, from: &str, to: Option<&str>, by: Option<&str>) -> Result<usize> {
-    let pages: Vec<Page> = v.state()?.pages.values().filter(|p| !p.purged && p.tags.iter().any(|t| t == from)).cloned().collect();
+/// `tags` with `from` replaced by `to` (or dropped), keeping the first of any duplicate.
+fn replace_tag(tags: &[String], from: &str, to: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in tags {
+        let t = if t == from { to.map(String::from) } else { Some(t.clone()) };
+        if let Some(t) = t
+            && !out.contains(&t)
+        {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// Replace (or drop) one tag on every live page and attachment that has it. Returns how many
+/// pages, and how many files, changed.
+pub(super) fn retag(v: &Vault, from: &str, to: Option<&str>, by: Option<&str>) -> Result<(usize, usize)> {
+    let (pages, assets): (Vec<Page>, Vec<Asset>) = {
+        let st = v.state()?;
+        (
+            st.pages.values().filter(|p| !p.purged && p.tags.iter().any(|t| t == from)).cloned().collect(),
+            st.assets.values().filter(|a| !a.purged && a.tags.iter().any(|t| t == from)).cloned().collect(),
+        )
+    };
     keep_versions(v, &pages, by, None)?;
     for mut p in pages.clone() {
-        let mut tags: Vec<String> = Vec::new();
-        for t in &p.tags {
-            let t = if t == from { to.map(String::from) } else { Some(t.clone()) };
-            if let Some(t) = t
-                && !tags.contains(&t)
-            {
-                tags.push(t);
-            }
-        }
-        p.tags = tags;
+        p.tags = replace_tag(&p.tags, from, to);
         touch_content(v, &mut p);
         save(v, Object::Page(p))?;
     }
-    Ok(pages.len())
+    for mut a in assets.clone() {
+        a.tags = replace_tag(&a.tags, from, to);
+        a.rev += 1;
+        a.device = v.device().to_string();
+        save(v, Object::Asset(a))?;
+    }
+    Ok((pages.len(), assets.len()))
 }
 
 pub(super) fn duplicate(v: &Vault, src: &Page, parent: Option<String>, top: bool) -> Result<String> {

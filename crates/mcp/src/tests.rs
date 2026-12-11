@@ -270,4 +270,9 @@ fn read_page_lists_the_page_files() {
     let (_, r) = tool(&v, &t, "read_page", json!({ "id": page }));
     assert_eq!(r["files"][0]["id"], f["id"]);
     assert_eq!(r["files"][0]["name"], "spec.pdf");
+    assert!(r["files"][0].get("tags").is_none(), "no tags, no field");
+    let id = f["id"].as_str().unwrap().to_string();
+    apply(&v, Change::SetAssetTags { asset: id, tags: vec!["Specs".into()] }).unwrap();
+    let (_, r) = tool(&v, &t, "read_page", json!({ "id": page }));
+    assert_eq!(r["files"][0]["tags"], json!(["specs"]));
 }

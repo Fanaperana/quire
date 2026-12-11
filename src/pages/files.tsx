@@ -6,7 +6,7 @@ import { ActionContextMenu, ActionDropdown } from '@/components/action-menu';
 import { AssetViewer, formatBytes } from '@/components/asset-viewer';
 import { useFileActions } from '@/components/file-menu';
 import { PageFrame } from '@/components/shell';
-import { Button, Empty, Input, Tip } from '@/components/ui';
+import { Button, Empty, Input, TagPill, Tip } from '@/components/ui';
 import { api, type AssetInfo } from '@/lib/api';
 import { useApp } from '@/lib/store';
 import { cn, plural, relative } from '@/lib/utils';
@@ -41,7 +41,13 @@ export function FilesScreen() {
 
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = (files ?? []).filter((a) => (kind === 'all' || kindOf(a) === kind) && (!unused || a.used_on.length === 0) && words.every((w) => a.name.toLowerCase().includes(w) || (a.page_title ?? '').toLowerCase().includes(w)));
+    // `tag:x` or `#x`: files with a tag that starts with x. Other words: name, page or tag.
+    const fits = (a: AssetInfo, w: string) => {
+      const tag = /^(?:tag:|#)(.*)$/.exec(w);
+      if (tag) return a.tags.some((t) => t.startsWith(tag[1]!));
+      return a.name.toLowerCase().includes(w) || (a.page_title ?? '').toLowerCase().includes(w) || a.tags.some((t) => t.includes(w));
+    };
+    const list = (files ?? []).filter((a) => (kind === 'all' || kindOf(a) === kind) && (!unused || a.used_on.length === 0) && words.every((w) => fits(a, w)));
     const cmp = (a: AssetInfo, b: AssetInfo) => (sort.by === 'name' ? a.name.localeCompare(b.name) : sort.by === 'size' ? a.size - b.size : a.created_at.localeCompare(b.created_at));
     return list.sort((a, b) => (sort.desc ? -cmp(a, b) : cmp(a, b)));
   }, [files, q, kind, unused, sort]);
@@ -60,7 +66,7 @@ export function FilesScreen() {
       title="Files"
       actions={
         <>
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name or page…" className="h-7 w-56" aria-label="Filter files" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name, page or #tag…" className="h-7 w-56" aria-label="Filter files" />
           {KINDS.map((k) => (
             <Button key={k.id} size="sm" variant={kind === k.id ? 'subtle' : 'ghost'} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
               {k.label}
@@ -121,9 +127,17 @@ function FileRow({ a, onOpen, onRemoved }: { a: AssetInfo; onOpen(): void; onRem
     <ActionContextMenu actions={actions}>
       {/* One click: the side drawer. Double-click: the full viewer, as before. */}
       <div className={cn(GRID, 'group h-8 cursor-default rounded-md px-2 text-[13px] hover:bg-hover', peeked && 'bg-hover')} aria-current={peeked || undefined} onClick={() => openFilePeek(a.id)} onDoubleClick={onOpen}>
-        <button className="flex min-w-0 items-center gap-2 text-left">
+        <button className="flex min-w-0 items-center gap-2 overflow-hidden text-left">
           <Icon className={cn('size-4 shrink-0', kindOf(a) === 'image' ? 'text-blue' : kindOf(a) === 'pdf' ? 'text-red' : 'text-green')} />
-          <span className="min-w-0 truncate">{a.name}</span>
+          {/* The name keeps room first; tags give theirs up as the column narrows. */}
+          <span className="min-w-[4.5rem] shrink truncate">{a.name}</span>
+          {a.tags.length > 0 && (
+            <span className="flex min-w-0 shrink-[4] gap-1 overflow-hidden">
+              {a.tags.slice(0, 3).map((t) => (
+                <TagPill key={t} tag={t} />
+              ))}
+            </span>
+          )}
           {a.used_on.length === 0 && <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[11px] text-faint">Not used</span>}
         </button>
         {page ? (

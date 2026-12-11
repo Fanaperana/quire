@@ -151,6 +151,11 @@ pub enum Change {
         asset: String,
         blob: String,
     },
+    /// Replace an attachment's tags (normalised; empty and duplicate tags dropped).
+    SetAssetTags {
+        asset: String,
+        tags: Vec<String>,
+    },
     /// Move an attachment to the trash: it leaves its page's list and search, and its bytes stay.
     TrashAsset {
         asset: String,
@@ -196,6 +201,7 @@ impl Change {
             Change::SetAssetText { .. } => "asset.text",
             Change::UpdateAsset { .. } => "asset.update",
             Change::RestoreAssetVersion { .. } => "asset.restore_version",
+            Change::SetAssetTags { .. } => "asset.tags",
             Change::TrashAsset { .. } => "asset.trash",
             Change::RestoreAsset { .. } => "asset.restore",
             Change::PurgeAsset { .. } => "asset.purge",
@@ -278,13 +284,13 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
         Change::RenameTag { from, to } => {
             let from = crate::tags::normalize(&from)?;
             let to = crate::tags::normalize(&to)?;
-            let n = retag(v, &from, Some(&to), by)?;
-            (Some(from), json!({ "pages": n }))
+            let (pages, files) = retag(v, &from, Some(&to), by)?;
+            (Some(from), json!({ "pages": pages, "files": files }))
         }
         Change::RemoveTag { name } => {
             let name = crate::tags::normalize(&name)?;
-            let n = retag(v, &name, None, by)?;
-            (Some(name), json!({ "pages": n }))
+            let (pages, files) = retag(v, &name, None, by)?;
+            (Some(name), json!({ "pages": pages, "files": files }))
         }
         Change::RestoreVersion { page: pid, version } => {
             let mut p = live_page(v, &pid)?;
@@ -300,6 +306,7 @@ pub fn apply_as(v: &Vault, by: Option<&str>, change: Change) -> Result<Value> {
         Change::SetAssetText { asset, text, blob } => assets::set_text(v, asset, text, blob.as_deref())?,
         Change::UpdateAsset { asset, bytes } => assets::update(v, asset, &bytes)?,
         Change::RestoreAssetVersion { asset, blob } => assets::restore_version(v, asset, &blob)?,
+        Change::SetAssetTags { asset, tags } => assets::set_tags(v, asset, &tags)?,
         Change::TrashAsset { asset } => assets::trash(v, asset)?,
         Change::RestoreAsset { asset } => assets::restore(v, asset)?,
         Change::PurgeAsset { asset } => assets::purge(v, asset)?,

@@ -19,6 +19,7 @@ pub struct AssetInfo {
     mime: String,
     size: u64,
     page: Option<String>,
+    tags: Vec<String>,
     /// The title of that page (`None` without a page, or when it is gone).
     page_title: Option<String>,
     /// That page is in the trash (itself or a parent): the file shows again once it is restored.
@@ -41,6 +42,7 @@ fn info(st: &Index, linked: &HashMap<&str, Vec<&str>>, a: &Asset) -> AssetInfo {
         mime: a.mime.clone(),
         size: a.size,
         page: a.page.clone(),
+        tags: a.tags.clone(),
         page_title: a.page.as_deref().and_then(|p| st.pages.get(p)).filter(|p| !p.purged).map(|p| p.title.clone()),
         page_in_trash: a.page.as_deref().and_then(|p| st.pages.get(p)).is_some_and(|p| !p.purged && !query::visible(st, p)),
         created_at: a.created_at.clone(),

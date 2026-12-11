@@ -45,6 +45,19 @@ pub(super) fn set_text(v: &Vault, id: String, text: String, read_from: Option<&s
     Ok((Some(id), Value::Null))
 }
 
+pub(super) fn set_tags(v: &Vault, id: String, tags: &[String]) -> Result<Out> {
+    let mut a = live_asset(v, &id)?;
+    let tags = crate::tags::normalize_all(tags)?;
+    if a.tags == tags {
+        return Ok((Some(id), Value::Null));
+    }
+    a.tags = tags;
+    a.rev += 1;
+    a.device = v.device().to_string();
+    save(v, Object::Asset(a))?;
+    Ok((Some(id), Value::Null))
+}
+
 pub(super) fn live_asset(v: &Vault, id: &str) -> Result<Asset> {
     v.state()?.assets.get(id).filter(|a| !a.purged).cloned().ok_or_else(|| Error::NotFound(format!("attachment {id}")))
 }

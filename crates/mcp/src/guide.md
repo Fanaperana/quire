@@ -10,6 +10,8 @@ exactly: the app draws only the syntax below.
 - A **database** is a page with typed **columns**. Its child pages are its **rows**. Each row is
   also a full page with its own body.
 - A **task** is a checklist line in any page body, or a database row that has a date.
+- A **file** (attachment) belongs to a page. `read_page` lists a page's files, with their tags
+  when they have some. The user tags files in the app.
 - Ids are 32 lowercase hex characters. Get them from `list_pages`, `search_pages` or `read_page`.
   Never invent an id.
 - Your access may start at one page: pages outside it do not exist for you.

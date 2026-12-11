@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::error::{Error, Result};
 
 /// The record format this app writes.
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 
 /// The field that holds a record's format.
 pub(crate) const FIELD: &str = "record_format";
@@ -25,6 +25,8 @@ pub(crate) const FIELD: &str = "record_format";
 /// Upgrade steps: `STEPS[n]` turns a format-`n` record into format `n + 1`.
 const STEPS: [fn(&mut Value); SCHEMA as usize] = [
     // 0 → 1: the same shape; format 1 only starts writing the `schema` field.
+    |_| {},
+    // 1 → 2: attachments gain `tags`; a record without them has none, so nothing changes.
     |_| {},
 ];
 

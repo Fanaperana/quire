@@ -30,6 +30,7 @@ fn a_vault_exports_as_markdown_csv_and_files_with_working_links() {
     let notes = page(&v, Some(&home), "Meeting: Q1/Q2?", "");
     let scan = attach(&v, &notes, "scan (1).png", b"PNG BYTES");
     let csv = attach(&v, &notes, "orders.csv", b"a,b\n1,2\n");
+    attach(&v, &notes, "Tags.json", b"{}");
     apply(
         &v,
         Change::UpdatePage {
@@ -51,9 +52,15 @@ fn a_vault_exports_as_markdown_csv_and_files_with_working_links() {
     attach(&v, &gone, "old.pdf", b"OLD SECRET BYTES");
     apply(&v, Change::TrashPage { id: gone }).unwrap();
 
+    apply(&v, Change::SetAssetTags { asset: csv.clone(), tags: vec!["orders".into(), "2026".into()] }).unwrap();
+
     let out = d.path().join("export");
     let r = export_vault(&v, &out).unwrap();
-    assert_eq!((r.pages, r.databases, r.files, r.failed.len()), (3, 1, 2, 0));
+    assert_eq!((r.pages, r.databases, r.files, r.failed.len()), (3, 1, 3, 0));
+    // File tags: listed beside the files, by name.
+    let tags: serde_json::Value = serde_json::from_str(&read(&out, "_files/tags.json")).unwrap();
+    assert_eq!(tags, json!({ "orders.csv": ["orders", "2026"] }));
+    assert_eq!(read(&out, "_files/Tags (2).json"), "{}", "an attachment never takes the tags file's name");
 
     // The tree: children in a folder named like their parent; unsafe characters replaced.
     let md = read(&out, "Home/Meeting- Q1-Q2-.md");

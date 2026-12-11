@@ -563,6 +563,19 @@ fn merge(v: &Vault, remote: &dyn Remote, path: &str, report: &mut Report) -> Res
         if merged.is_some() {
             report.conflicts += 1;
         }
+        // Tags added on either side are kept: the newer copy wins on everything else, but a tag
+        // set on one device must not vanish because another device renamed or saved the file.
+        // (A tag removed on one side while the other edits comes back; that loses nothing.)
+        let union: Vec<String> = merged.as_ref().unwrap_or(w).tags.iter().chain(l.tags.iter()).fold(Vec::new(), |mut acc, t| {
+            if !acc.contains(t) {
+                acc.push(t.clone());
+            }
+            acc
+        });
+        if union != merged.as_ref().unwrap_or(w).tags {
+            let m = merged.get_or_insert_with(|| Asset { rev: w.rev.max(l.rev) + 1, device: v.device().to_string(), ..w.clone() });
+            m.tags = union;
+        }
         // In the trash on either side: it stays there. An edit elsewhere (text read, a save)
         // must not undo a removal; a restore is one click.
         if w.deleted_at.is_none() && l.deleted_at.is_some() {
@@ -686,6 +699,34 @@ mod tests {
             let mut contents: Vec<Vec<u8>> = std::iter::once(&asset.blob).chain(asset.versions.iter().map(|x| &x.blob)).map(|blob| v.blobs.get(blob).unwrap().to_vec()).collect();
             contents.sort();
             assert_eq!(contents, [b"blank".to_vec(), b"filled on A".to_vec(), b"filled on B".to_vec()]);
+        }
+    }
+
+    /// Regression (review): a tag set on one device was lost when another device changed the file.
+    #[test]
+    fn a_file_tag_from_one_device_survives_a_rename_on_another() {
+        let (_d1, a) = test_vault();
+        let remote_dir = tempfile::tempdir().unwrap();
+        let cfg = RemoteConfig::Folder { path: remote_dir.path().display().to_string() };
+        let p = mk(&a, "Forms", "");
+        let id = apply(&a, Change::AddAsset { name: "f.pdf".into(), mime: "application/pdf".into(), page: Some(p), bytes: b"blank".to_vec() }).unwrap()["id"].as_str().unwrap().to_string();
+        sync(&a, &cfg).unwrap();
+        let d2 = tempfile::tempdir().unwrap();
+        let bdir = d2.path().join("b");
+        clone_into(&FolderRemote { root: remote_dir.path().into() }, &bdir).unwrap();
+        let b = Vault::unlock(&bdir, "test passphrase", false).unwrap();
+
+        apply(&a, Change::SetAssetTags { asset: id.clone(), tags: vec!["tax".into()] }).unwrap();
+        // Two changes on B: B's copy has the higher rev and wins.
+        apply(&b, Change::SetAssetTags { asset: id.clone(), tags: vec!["forms".into()] }).unwrap();
+        apply(&b, Change::SetAssetText { asset: id.clone(), text: "read".into(), blob: None }).unwrap();
+        sync(&a, &cfg).unwrap();
+        sync(&b, &cfg).unwrap();
+        sync(&a, &cfg).unwrap();
+        for v in [&a, &b] {
+            let asset = v.state().unwrap().assets[&id].clone();
+            assert_eq!(asset.tags, vec!["forms", "tax"]);
+            assert_eq!(asset.text.as_deref(), Some("read"));
         }
     }
 

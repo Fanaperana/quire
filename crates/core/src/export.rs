@@ -19,6 +19,8 @@ use crate::vault::Vault;
 
 /// The folder, inside the export, that holds attachments.
 pub const FILES_DIR: &str = "_files";
+/// In `FILES_DIR`: each tagged file's name → its tags. Reserved, so no attachment takes it.
+pub const FILE_TAGS: &str = "tags.json";
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct ExportReport {
@@ -73,6 +75,12 @@ fn write_export(v: &Vault, out: &Path) -> Result<ExportReport> {
             }
             Err(_) => report.failed.push(a.id.clone()),
         }
+    }
+    // File tags have no place in the file itself: list them beside the files, path → tags.
+    let tagged: serde_json::Map<String, Value> =
+        assets.iter().filter(|a| !a.tags.is_empty()).filter_map(|a| Some((plan.files[&a.id].file_name()?.to_string_lossy().into_owned(), Value::from(a.tags.clone())))).collect();
+    if !tagged.is_empty() {
+        write(&out.join(FILES_DIR).join(FILE_TAGS), serde_json::to_string_pretty(&tagged).unwrap_or_default().as_bytes())?;
     }
     for p in &pages {
         let rel = &plan.pages[&p.id];
@@ -186,7 +194,7 @@ impl<'a> Plan<'a> {
 
         let mut sorted: Vec<&Asset> = assets.iter().collect();
         sorted.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
-        let mut names = HashSet::new();
+        let mut names = HashSet::from([FILE_TAGS.to_string()]);
         for a in sorted {
             let (stem, ext) = split_ext(&a.name);
             let name = unique(&mut names, &safe_name(stem), &safe_ext(ext));

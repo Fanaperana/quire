@@ -35,11 +35,11 @@ export function useAllTags() {
   return tags;
 }
 
-export function TagEditor({ tags, onChange, className, readOnly }: { tags: string[]; onChange(tags: string[]): void; className?: string; readOnly?: boolean }) {
+export function TagEditor({ tags, onChange, className, readOnly, on = 'page' }: { tags: string[]; onChange(tags: string[]): void; className?: string; readOnly?: boolean; /** What carries the tags, for the remove question. */ on?: 'page' | 'file' }) {
   const { go } = useApp();
   const confirm = useConfirm();
   const removeTag = async (t: string) => {
-    if (await confirm({ title: `Remove #${t} from this page?`, body: 'Only this page loses the tag. You can add it again.', action: 'Remove tag' })) onChange(tags.filter((x) => x !== t));
+    if (await confirm({ title: `Remove #${t} from this ${on}?`, body: `Only this ${on} loses the tag. You can add it again.`, action: 'Remove tag' })) onChange(tags.filter((x) => x !== t));
   };
   const all = useAllTags();
   const [open, setOpen] = useState(false);
@@ -48,7 +48,7 @@ export function TagEditor({ tags, onChange, className, readOnly }: { tags: strin
   const norm = normalizeTag(q);
   const suggestions = useMemo(() => all.filter((t) => !tags.includes(t.name) && (!norm || t.name.includes(norm))).slice(0, 8), [all, tags, norm]);
   const canCreate = !!norm && !tags.includes(norm) && !all.some((t) => t.name === norm);
-  const items: { name: string; create?: boolean; pages?: number }[] = [...suggestions.map((t) => ({ name: t.name, pages: t.pages })), ...(canCreate ? [{ name: norm, create: true }] : [])];
+  const items: { name: string; create?: boolean; pages?: number }[] = [...suggestions.map((t) => ({ name: t.name, pages: t.pages + t.files })), ...(canCreate ? [{ name: norm, create: true }] : [])];
 
   const add = (name: string) => {
     if (!name || tags.includes(name)) return;

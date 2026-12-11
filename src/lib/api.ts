@@ -90,6 +90,8 @@ export interface CsvPreview {
 export interface TagCount {
   name: string;
   pages: number;
+  /** Files (attachments) with the tag. */
+  files: number;
 }
 
 export interface PageView {
@@ -181,6 +183,7 @@ export interface AssetInfo {
   mime: string;
   size: number;
   page: string | null;
+  tags: string[];
   /** The title of that page (null without a page). */
   page_title: string | null;
   /** That page is in the trash: the file shows again once the page is restored. */
@@ -309,6 +312,7 @@ export type Change =
   | { op: 'restore_database'; database: string; at: string }
   | { op: 'restore_asset_version'; asset: string; blob: string }
   | { op: 'trash_asset'; asset: string }
+  | { op: 'set_asset_tags'; asset: string; tags: string[] }
   | { op: 'restore_asset'; asset: string }
   | { op: 'purge_asset'; asset: string }
   | { op: 'set_task'; page: string; line: number; done: boolean; text?: string }

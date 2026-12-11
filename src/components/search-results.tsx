@@ -62,7 +62,8 @@ function useSuggestions(q: string): { label: string; hint?: string; value: strin
     const val = t.slice(colon + 1).replace(/^"/, '');
     if (key === 'tag')
       return tags
-        .filter((x) => x.name.startsWith(val) && x.name !== val)
+        // Search finds pages: a tag only files have would find nothing (Files filters those).
+        .filter((x) => x.pages > 0 && x.name.startsWith(val) && x.name !== val)
         .slice(0, 6)
         .map((x) => ({ label: `${neg}tag:${x.name}`, hint: `${x.pages} page${x.pages === 1 ? '' : 's'}`, value: `${done(`tag:${x.name}`)} ` }));
     if (key === 'is') return KINDS.filter((k) => k.startsWith(val) && k !== val).map((k) => ({ label: `${neg}is:${k}`, value: `${done(`is:${k}`)} ` }));
