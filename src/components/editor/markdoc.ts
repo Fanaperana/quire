@@ -150,9 +150,26 @@ function ownLinks(source: string) {
   });
 }
 
+/** Marks Markdoc does not know, drawn after it has escaped the text: `<u>underline</u>`,
+ * `==highlight==`, and dates kept on one line. Only text between tags changes, never code, tag
+ * attributes (an image's data: URL can hold `==`) or text that spans a tag. */
+export function inlineExtras(html: string): string {
+  return html
+    .split(/(<code[\s\S]*?<\/code>|<pre[\s\S]*?<\/pre>|<[^>]*>)/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part
+            .replace(/&lt;u&gt;(.+?)&lt;\/u&gt;/g, '<u class="pg-u">$1</u>')
+            .replace(/(^|[^=\\])==(?=[^\s=])(.+?)(?<=[^\s=])==(?!=)/g, '$1<mark class="pg-hl">$2</mark>')
+            .replace(/\b(\d{4}-\d{2}-\d{2})\b/g, '<span class="pg-nowrap">$1</span>'),
+    )
+    .join('');
+}
+
 export function renderInner(source: string): string {
   const tree = Markdoc.transform(Markdoc.parse(ownLinks(source)), config) as RenderableTreeNode;
-  return Markdoc.renderers.html(tree);
+  return inlineExtras(Markdoc.renderers.html(tree));
 }
 
 /** One table cell: inline Markdown, with `<br>` as a line break (so a cell can hold a list). */

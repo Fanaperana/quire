@@ -63,7 +63,8 @@ Rules:
 ## Markdown the app draws
 
 - Headings `#` to `######`.
-- `**bold**`, `*italic*`, `~~strike~~`, `` `inline code` ``.
+- `**bold**`, `*italic*`, `~~strike~~`, `` `inline code` ``, `<u>underline</u>`, `==highlight==`.
+  `<u>` is the only HTML tag the app draws; other HTML shows as text.
 - Links `[label](https://example.com)`. A bare `https://…` address is a link too.
 - Lists: `- item`, `1. item`, nested by 2 or 3 spaces.
 - Quotes `> text`. A line `---` is a divider.
@@ -77,7 +78,7 @@ Rules:
   ```
 
   One header row, then the `| --- |` row. Cells take inline Markdown: `**bold**`, `*italic*`,
-  `` `code` ``, `~~strike~~`, links and page links. A row stays on one line: write `<br>` for a
+  `` `code` ``, `~~strike~~`, `<u>underline</u>`, `==highlight==`, links and page links. A row stays on one line: write `<br>` for a
   line break in a cell, and `- a<br>- b` for a list in a cell. Write `\|` for a pipe in a cell.
   Every plain `|` starts a new cell, including the one in a page link, so a page link in a cell
   is `[[page:<id>\|Label]]`. Outside a table, write the plain `[[page:<id>|Label]]`.

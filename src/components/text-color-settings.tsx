@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 
 /** Which property of a preview element shows each key's colour. */
 const PROBE: Record<TextKey, 'color' | 'backgroundColor' | 'borderLeftColor'> = {
-  h1: 'color', h2: 'color', h3: 'color', h4: 'color', bold: 'color', italic: 'color', strike: 'color',
+  h1: 'color', h2: 'color', h3: 'color', h4: 'color', bold: 'color', italic: 'color', strike: 'color', highlight: 'backgroundColor',
   link: 'color', code: 'color', codeBg: 'backgroundColor', quote: 'color', quoteBar: 'borderLeftColor',
 };
 
@@ -106,7 +106,7 @@ export function TextColorSettings() {
     <div className="space-y-4">
       <div>
         <div className="text-[13px] font-medium">Text colours</div>
-        <div className="text-[11.5px] text-faint">Headings, bold, italic, code, links and quotes in pages. Kept on this device.</div>
+        <div className="text-[11.5px] text-faint">Headings, bold, italic, highlight, code, links and quotes in pages. Kept on this device.</div>
       </div>
 
       <div>
@@ -127,7 +127,11 @@ export function TextColorSettings() {
             <h3 data-key="h3">Heading 3</h3>
             <h4 data-key="h4">Heading 4</h4>
             <p>
-              Plain text with <strong data-key="bold">bold</strong>, <em data-key="italic">italic</em>, <s data-key="strike">struck out</s>, a{' '}
+              Plain text with <strong data-key="bold">bold</strong>, <em data-key="italic">italic</em>, <s data-key="strike">struck out</s>,{' '}
+              <mark data-key="highlight" className="pg-hl">
+                highlighted
+              </mark>
+              , <u className="pg-u">underlined</u>, a{' '}
               <a data-key="link" onClick={(e) => e.preventDefault()} href="#preview">
                 link
               </a>{' '}

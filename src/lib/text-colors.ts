@@ -4,7 +4,7 @@
 // highlight style read each variable with today's colour as the fallback, so an unset key changes
 // nothing.
 
-export type TextKey = 'h1' | 'h2' | 'h3' | 'h4' | 'bold' | 'italic' | 'strike' | 'link' | 'code' | 'codeBg' | 'quote' | 'quoteBar';
+export type TextKey = 'h1' | 'h2' | 'h3' | 'h4' | 'bold' | 'italic' | 'strike' | 'highlight' | 'link' | 'code' | 'codeBg' | 'quote' | 'quoteBar';
 export type Mode = 'light' | 'dark';
 export type Colors = Partial<Record<TextKey, string>>;
 
@@ -16,6 +16,7 @@ export const TEXT_KEYS: { id: TextKey; label: string; css: string }[] = [
   { id: 'bold', label: 'Bold', css: '--pg-bold' },
   { id: 'italic', label: 'Italic', css: '--pg-italic' },
   { id: 'strike', label: 'Strikethrough', css: '--pg-strike' },
+  { id: 'highlight', label: 'Highlight', css: '--pg-hl' },
   { id: 'link', label: 'Links', css: '--pg-link' },
   { id: 'code', label: 'Inline code', css: '--pg-code' },
   { id: 'codeBg', label: 'Inline code background', css: '--pg-code-bg' },

@@ -802,7 +802,12 @@
   padding: 6px 8px;
   font-size: 13px;
   line-height: 1.45;
-  overflow-wrap: anywhere;
+  /* break-word, not anywhere: `anywhere` lets the table squeeze a column to one letter wide
+   * ("D/0/0/1"). Words stay whole; the min width fits a date (2026-11-06). The max width caps
+   * a column, so a long URL wraps inside it instead of widening the table. */
+  overflow-wrap: break-word;
+  min-width: 6.5em;
+  max-width: 26em;
   cursor: text;
 }
 .pg-cell > article > * {
@@ -824,4 +829,121 @@
 .pg-cell s,
 .pg-cell del {
   text-decoration: line-through;
+}
+
+/* <u>underline</u> and ==highlight== (editor and rendered blocks), and dates kept whole. */
+.pg-u {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.pg-hl {
+  color: inherit;
+  background: var(--pg-hl, var(--amber-soft));
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.pg-nowrap {
+  white-space: nowrap;
+}
+
+/* The bar over a selection (format.ts): turn into, marks, links. */
+/* CodeMirror puts cm-tooltip on the bar itself; the Turn into menu hangs below it. */
+.page-cm .cm-tooltip.pg-fmt {
+  overflow: visible;
+}
+.pg-fmt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover, var(--card));
+  color: var(--foreground);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  font-family: var(--font-sans, inherit);
+}
+.pg-fmt > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 5px;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+.pg-fmt > button:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.pg-fmt > button[aria-pressed='true'] {
+  color: var(--signal);
+  background: var(--signal-soft);
+}
+.pg-fmt > button svg {
+  width: 15px;
+  height: 15px;
+}
+.pg-fmt .pg-fmt-kind {
+  color: var(--foreground);
+  font-weight: 500;
+  padding: 0 6px 0 8px;
+}
+.pg-fmt .pg-fmt-kind svg {
+  width: 13px;
+  height: 13px;
+  color: var(--faint);
+}
+.pg-fmt-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 3px 3px;
+  background: var(--border);
+}
+.pg-fmt-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover, var(--card));
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+}
+.pg-fmt-menu[hidden] {
+  display: none;
+}
+.pg-fmt-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 13px;
+  text-align: left;
+}
+.pg-fmt-menu button:hover {
+  background: var(--hover);
+}
+.pg-fmt-menu button[aria-checked='true'] {
+  color: var(--signal);
+}
+.pg-fmt-menu kbd {
+  font-family: var(--font-sans, inherit);
+  font-size: 11px;
+  color: var(--faint);
+}
+.page-cm .pg-mark,
+.page-cm .pg-mark * {
+  color: var(--faint) !important;
 }

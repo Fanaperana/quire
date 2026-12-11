@@ -28,6 +28,7 @@ import { CodeHeadWidget, codeStyle, findLanguage } from './code-block';
 import { CalloutWidget, GridWidget, blockHooks } from './blocks';
 import { FencePreviewWidget, IMG_RE, ImageWidget, findPreviewFences, modeSwitch, showsSource, sourceField } from './media';
 import { findTables } from './md-table';
+import { SHORTCUTS, formatKeymap, keyLabel, selectionBar } from './format';
 import './editor.css';
 
 const highlight = HighlightStyle.define([
@@ -235,6 +236,9 @@ class TableWidget extends WidgetType {
 
 const hidden = Decoration.replace({});
 const lineDeco = (cls: string) => Decoration.line({ class: cls });
+/** `<u>underline</u>` and `==highlight==`: marks Markdown has no node for. */
+const UNDERLINE_RE = /<u>(.+?)<\/u>/g;
+const HIGHLIGHT_RE = /(?<![=\\])==(?=[^\s=])(.+?)(?<=[^\s=])==(?!=)/g;
 const META_RE = /(^|\s)(@\d{4}-\d{2}-\d{2}|![a-z123]+|#[\p{L}\p{N}_/-]+)/gu;
 
 function preview(view: EditorView): DecorationSet {
@@ -308,7 +312,10 @@ function preview(view: EditorView): DecorationSet {
           return false;
         } else if (name === 'HorizontalRule' && !isActive) out.push(Decoration.replace({ widget: new RuleWidget() }).range(node.from, node.to));
         else if (name === 'TaskMarker') taskLines.add(ln.from);
-        else if (name === 'InlineCode') marks.push(Decoration.mark({ class: 'pg-icode' }).range(node.from, node.to));
+        else if (name === 'InlineCode') {
+          marks.push(Decoration.mark({ class: 'pg-icode' }).range(node.from, node.to));
+          codeRanges.push([node.from, node.to]);
+        }
         if (isActive) return;
         if (name === 'Escape') {
           out.push(hidden.range(node.from, node.from + 1));
@@ -365,6 +372,24 @@ function preview(view: EditorView): DecorationSet {
         const z = a + m[0].length;
         if (touches(a, z) || inCode(a, z)) continue;
         out.push(Decoration.replace({ widget: new ImageWidget(m[2]!, m[1] ?? '') }).range(a, z));
+      }
+      // Underline and highlight: styled always, their marks hidden away from the cursor.
+      for (const [re, cls, open, close] of [
+        [UNDERLINE_RE, 'pg-u', 3, 4],
+        [HIGHLIGHT_RE, 'pg-hl', 2, 2],
+      ] as const) {
+        for (const m of l.text.matchAll(re)) {
+          const a = l.from + m.index!;
+          const z = a + m[0].length;
+          if (inCode(a, z) || z - a <= open + close) continue;
+          marks.push(Decoration.mark({ class: cls }).range(a + open, z - close));
+          if (active.has(l.number)) {
+            // Shown while editing: faint like other Markdown marks, not coloured as HTML.
+            marks.push(Decoration.mark({ class: 'pg-mark' }).range(a, a + open), Decoration.mark({ class: 'pg-mark' }).range(z - close, z));
+            continue;
+          }
+          out.push(hidden.range(a, a + open), hidden.range(z - close, z));
+        }
       }
       // Due dates, priorities and tags on task lines.
       if (taskLines.has(l.from)) {
@@ -513,14 +538,19 @@ interface SlashItem {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** The Markdown a block item types, and its shortcut: `#  Ctrl+Alt+1`. */
+const withKey = (md: string, shortcut: string) => {
+  const key = SHORTCUTS.find((k) => k.label === shortcut)?.key;
+  return key ? `${md}  ${keyLabel(key)}` : md;
+};
 const SLASH: SlashItem[] = [
-  { label: 'Heading 1', detail: '#', glyph: 'H1', insert: '# ' },
-  { label: 'Heading 2', detail: '##', glyph: 'H2', insert: '## ' },
-  { label: 'Heading 3', detail: '###', glyph: 'H3', insert: '### ' },
-  { label: 'Checklist', detail: '- [ ]', glyph: '☐', insert: '- [ ] ' },
-  { label: 'Bulleted list', detail: '-', glyph: '•', insert: '- ' },
-  { label: 'Numbered list', detail: '1.', glyph: '1.', insert: '1. ' },
-  { label: 'Quote', detail: '>', glyph: '❝', insert: '> ' },
+  { label: 'Heading 1', detail: withKey('#', 'Heading 1'), glyph: 'H1', insert: '# ' },
+  { label: 'Heading 2', detail: withKey('##', 'Heading 2'), glyph: 'H2', insert: '## ' },
+  { label: 'Heading 3', detail: withKey('###', 'Heading 3'), glyph: 'H3', insert: '### ' },
+  { label: 'Checklist', detail: withKey('- [ ]', 'Task'), glyph: '☐', insert: '- [ ] ' },
+  { label: 'Bulleted list', detail: withKey('-', 'Bulleted list'), glyph: '•', insert: '- ' },
+  { label: 'Numbered list', detail: withKey('1.', 'Numbered list'), glyph: '1.', insert: '1. ' },
+  { label: 'Quote', detail: withKey('>', 'Quote'), glyph: '❝', insert: '> ' },
   { label: 'Divider', detail: '---', glyph: '—', insert: '---\n' },
   { label: 'Code', detail: '```', glyph: '{}', insert: '```\n\n```', cursor: 4 },
   { label: 'Simple table', detail: 'grid', glyph: '#', insert: '| Item | Notes |\n| --- | --- |\n|  |  |\n' },
@@ -689,13 +719,14 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
       // Widgets (checkboxes, table grids) write through dispatch, which readOnly alone allows.
       EditorState.transactionFilter.of((tr) => (tr.docChanged && tr.startState.readOnly && !tr.annotation(external) ? [] : tr)),
       focusField,
+      selectionBar(focusField),
       sourceField,
       blockField,
       EditorView.focusChangeEffect.of((_s, focusing) => focusEffect.of(focusing)),
       search({ top: true }),
       highlightSelectionMatches(),
       autocompletion({ override: [linkSource(ctx), slashSource(ctx)], icons: false, addToOptions: [optionIcon], activateOnTyping: true }),
-      keymap.of([indentWithTab, ...completionKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
+      keymap.of([...formatKeymap, indentWithTab, ...completionKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
       EditorView.domEventHandlers({
         mousedown(e) {
           const link = (e.target as HTMLElement).closest<HTMLElement>('.pg-link');
