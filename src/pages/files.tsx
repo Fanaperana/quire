@@ -26,7 +26,13 @@ function kindOf(a: AssetInfo): Kind {
   return a.mime === 'application/pdf' ? 'pdf' : 'other';
 }
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_minmax(0,220px)_110px_80px_32px] items-center gap-3';
+// Columns follow the list's own width (a container query), not the window's: with the side
+// drawer open the list is narrow, and Added, then Page, give way so the name keeps its room.
+const GRID = 'grid grid-cols-[minmax(0,1fr)_64px_28px] items-center gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,160px)_64px_28px] @3xl:grid-cols-[minmax(0,1fr)_minmax(0,220px)_110px_80px_32px]';
+/** The Page column: from 32rem of list width. */
+const WIDE = 'hidden @lg:block';
+/** The Added column: from 48rem. */
+const WIDER = 'hidden @3xl:block';
 
 export function FilesScreen() {
   const { version } = useApp();
@@ -89,11 +95,11 @@ export function FilesScreen() {
             Drop a file on a page, or use Attach files in its menu. Files are encrypted like pages.
           </Empty>
         ) : (
-          <div className="mx-auto max-w-[1000px]">
+          <div className="@container mx-auto max-w-[1000px]">
             <div className={cn(GRID, 'h-8 border-b border-border px-2 text-[11.5px] font-medium text-faint')}>
               {head('name', 'Name')}
-              <span>Page</span>
-              {head('added', 'Added')}
+              <span className={WIDE}>Page</span>
+              <span className={WIDER}>{head('added', 'Added')}</span>
               {head('size', 'Size', true)}
               <span />
             </div>
@@ -147,14 +153,14 @@ function FileRow({ a, onOpen, onRemoved }: { a: AssetInfo; onOpen(): void; onRem
               go({ name: 'page', id: page });
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            className="min-w-0 truncate text-left text-muted-foreground hover:text-foreground hover:underline">
+            className={cn(WIDE, 'min-w-0 truncate text-left text-muted-foreground hover:text-foreground hover:underline')}>
             {a.page_title || 'Untitled'}
           </button>
         ) : (
-          <span className="text-faint">No page</span>
+          <span className={cn(WIDE, 'text-faint')}>No page</span>
         )}
         <Tip label={new Date(a.created_at).toLocaleString()}>
-          <span className="truncate text-[12px] text-muted-foreground">{relative(a.created_at)}</span>
+          <span className={cn(WIDER, 'truncate text-[12px] text-muted-foreground')}>{relative(a.created_at)}</span>
         </Tip>
         <span className="text-right text-[12px] tabular-nums text-faint">{formatBytes(a.size)}</span>
         <span className="contents" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
