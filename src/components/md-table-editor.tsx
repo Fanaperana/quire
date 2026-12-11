@@ -4,8 +4,10 @@
 import { ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, ArrowUpToLine, Database, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { ActionContextMenu, type MenuAction } from '@/components/action-menu';
 import { DropdownMenu } from 'radix-ui';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { parseTable, writeTable, type Grid } from '@/components/editor/md-table';
+import { blockHooks } from '@/components/editor/blocks';
+import type { LinkKind } from '@/components/editor/links';
 import { renderCell } from '@/components/editor/markdoc';
 import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -216,6 +218,28 @@ export function TableEditor({ text, replace, pageId }: { text: string; replace(t
   );
 }
 
+/** A press on a page or file chip, or a web link, in a drawn cell opens it. Runs on mousedown so
+ * the cell never takes focus (focus turns it into a text box). True when it opened something. */
+function openCellLink(e: MouseEvent<HTMLElement>): boolean {
+  const target = e.target as HTMLElement;
+  const chip = target.closest<HTMLElement>('.pg-chip');
+  if (chip?.dataset.id) {
+    e.preventDefault();
+    blockHooks.openLink(chip.dataset.link as LinkKind, chip.dataset.id, e.ctrlKey || e.metaKey);
+    return true;
+  }
+  const a = target.closest<HTMLAnchorElement>('a[href]');
+  if (a && /^(https?:|mailto:)/i.test(a.getAttribute('href') ?? '')) {
+    e.preventDefault();
+    void import('@tauri-apps/plugin-opener').then((m) => m.openUrl(a.href));
+    return true;
+  }
+  return false;
+}
+
+/** Links in a drawn cell open on press; the click that follows must not start editing. */
+const isLink = (t: EventTarget) => !!(t as HTMLElement).closest('.pg-chip[data-id], a[href]');
+
 /** One cell: its Markdown drawn (bold, code, links, lists) until it gets focus, then a text box. */
 function Cell({ label, at, value, onChange, onKey, className }: { label: string; at: string; value: string; onChange(v: string): void; onKey(e: KeyboardEvent<HTMLTextAreaElement>): void; className?: string }) {
   const [editing, setEditing] = useState(false);
@@ -235,14 +259,26 @@ function Cell({ label, at, value, onChange, onKey, className }: { label: string;
         className={cn('block min-h-8 w-full min-w-0 resize-none bg-card px-2 py-1.5 text-[13px] leading-[1.45] outline-none ring-1 ring-inset ring-ring', className)}
       />
     );
-  return <div role="textbox" tabIndex={0} aria-label={label} data-cell={at} onFocus={() => setEditing(true)} onClick={() => setEditing(true)} className={cn('pg-cell outline-none', className)} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div
+      role="textbox"
+      tabIndex={0}
+      aria-label={label}
+      data-cell={at}
+      onMouseDown={(e) => void openCellLink(e)}
+      onFocus={() => setEditing(true)}
+      onClick={(e) => !isLink(e.target) && setEditing(true)}
+      className={cn('pg-cell outline-none', className)}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 }
 
 /** The same table in View mode: text only, no inputs or menus. */
 export function TableView({ text }: { text: string }) {
   const g = parseTable(text);
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <div className="overflow-x-auto rounded-lg border border-border" onMouseDown={(e) => void openCellLink(e)}>
       <table className="w-full border-collapse text-[13px]">
         <thead>
           <tr className="bg-muted/60">
