@@ -112,20 +112,28 @@ export function FilesScreen() {
 }
 
 function FileRow({ a, onOpen, onRemoved }: { a: AssetInfo; onOpen(): void; onRemoved(): void }) {
-  const { go } = useApp();
+  const { go, peekFile, openFilePeek } = useApp();
   const actions = useFileActions(a, { onOpen, onRemoved, showPage: true });
+  const peeked = peekFile === a.id;
   const page = a.page;
   const Icon = kindOf(a) === 'image' ? ImagePlus : kindOf(a) === 'pdf' ? FileText : Paperclip;
   return (
     <ActionContextMenu actions={actions}>
-      <div className={cn(GRID, 'group h-8 cursor-default rounded-md px-2 text-[13px] hover:bg-hover')} onDoubleClick={onOpen}>
-        <button onClick={onOpen} className="flex min-w-0 items-center gap-2 text-left">
+      {/* One click: the side drawer. Double-click: the full viewer, as before. */}
+      <div className={cn(GRID, 'group h-8 cursor-default rounded-md px-2 text-[13px] hover:bg-hover', peeked && 'bg-hover')} aria-current={peeked || undefined} onClick={() => openFilePeek(a.id)} onDoubleClick={onOpen}>
+        <button className="flex min-w-0 items-center gap-2 text-left">
           <Icon className={cn('size-4 shrink-0', kindOf(a) === 'image' ? 'text-blue' : kindOf(a) === 'pdf' ? 'text-red' : 'text-green')} />
           <span className="min-w-0 truncate">{a.name}</span>
           {a.used_on.length === 0 && <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[11px] text-faint">Not used</span>}
         </button>
         {page ? (
-          <button onClick={() => go({ name: 'page', id: page })} className="min-w-0 truncate text-left text-muted-foreground hover:text-foreground hover:underline">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              go({ name: 'page', id: page });
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="min-w-0 truncate text-left text-muted-foreground hover:text-foreground hover:underline">
             {a.page_title || 'Untitled'}
           </button>
         ) : (
@@ -135,9 +143,11 @@ function FileRow({ a, onOpen, onRemoved }: { a: AssetInfo; onOpen(): void; onRem
           <span className="truncate text-[12px] text-muted-foreground">{relative(a.created_at)}</span>
         </Tip>
         <span className="text-right text-[12px] tabular-nums text-faint">{formatBytes(a.size)}</span>
-        <ActionDropdown actions={actions} label={`Actions for ${a.name}`} align="end" className="flex size-6 items-center justify-center rounded text-faint opacity-0 hover:bg-hover hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100">
-          <MoreHorizontal className="size-4" />
-        </ActionDropdown>
+        <span className="contents" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <ActionDropdown actions={actions} label={`Actions for ${a.name}`} align="end" className="flex size-6 items-center justify-center rounded text-faint opacity-0 hover:bg-hover hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100">
+            <MoreHorizontal className="size-4" />
+          </ActionDropdown>
+        </span>
       </div>
     </ActionContextMenu>
   );
