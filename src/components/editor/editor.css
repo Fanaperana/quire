@@ -851,6 +851,10 @@
 .page-cm .cm-tooltip.pg-fmt {
   overflow: visible;
 }
+/* Settings → Appearance → Selection menu off: hidden at once in open editors. */
+[data-selection-menu='off'] .page-cm .cm-tooltip.pg-fmt {
+  display: none;
+}
 .pg-fmt {
   position: relative;
   display: flex;

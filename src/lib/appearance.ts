@@ -17,6 +17,8 @@ export interface Appearance {
   editorSize: number;
   pageWidth: PageWidth;
   reduceMotion: boolean;
+  /** The bar of formatting buttons over selected text. Shortcuts work either way. */
+  selectionMenu: boolean;
 }
 
 export const ACCENTS: { id: Accent; label: string; light: string; dark: string }[] = [
@@ -47,7 +49,7 @@ export const PAGE_WIDTHS: Record<PageWidth, { label: string; css: string }> = {
 
 const KEY = 'quire.appearance';
 
-export const DEFAULTS: Appearance = { theme: 'system', accent: 'orange', surface: 'warm', scale: 1, editorSize: 15, pageWidth: 'normal', reduceMotion: false };
+export const DEFAULTS: Appearance = { theme: 'system', accent: 'orange', surface: 'warm', scale: 1, editorSize: 15, pageWidth: 'normal', reduceMotion: false, selectionMenu: true };
 
 export function loadAppearance(): Appearance {
   let saved: Partial<Appearance> = {};
@@ -62,6 +64,7 @@ export function loadAppearance(): Appearance {
   if (!(a.pageWidth in PAGE_WIDTHS)) a.pageWidth = DEFAULTS.pageWidth;
   a.scale = Math.min(2, Math.max(0.5, Number(a.scale) || 1));
   a.editorSize = Math.min(24, Math.max(12, Number(a.editorSize) || 15));
+  a.selectionMenu = a.selectionMenu !== false;
   return a;
 }
 
@@ -74,6 +77,7 @@ export function applyAppearance(a: Appearance) {
   root.dataset.accent = a.accent;
   root.dataset.surface = a.surface;
   root.dataset.motion = a.reduceMotion ? 'reduce' : 'normal';
+  root.dataset.selectionMenu = a.selectionMenu ? 'on' : 'off';
   root.style.setProperty('--editor-size', `${a.editorSize}px`);
   root.style.setProperty('--page-width', PAGE_WIDTHS[a.pageWidth].css);
   if (a.scale !== zoomed) {

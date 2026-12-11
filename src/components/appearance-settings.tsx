@@ -138,6 +138,10 @@ export function AppearanceSettings() {
         <Segmented<PageWidth> label="Page width" value={a.pageWidth} onChange={(pageWidth) => set({ pageWidth })} options={(Object.keys(PAGE_WIDTHS) as PageWidth[]).map((id) => ({ id, label: PAGE_WIDTHS[id].label }))} />
       </Row>
 
+      <Row label="Selection menu" hint={`Formatting buttons over selected text. Shortcuts such as ${modKey} B work either way.`}>
+        <Switch label="Selection menu" checked={a.selectionMenu} onChange={(selectionMenu) => set({ selectionMenu })} />
+      </Row>
+
       <Row label="Reduce motion" hint="Turn off fades and slides.">
         <Switch label="Reduce motion" checked={a.reduceMotion} onChange={(reduceMotion) => set({ reduceMotion })} />
       </Row>
