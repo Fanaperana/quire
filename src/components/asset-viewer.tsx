@@ -1,10 +1,11 @@
-// Show an attachment: images inline and PDFs in the pdf.js viewer (decrypted in memory),
-// anything else as a card with "Save a copy…".
+// Show an attachment: PDFs in the pdf.js viewer (decrypted in memory); everything else
+// through FilePreview (images, video, audio, text, JSON, CSV, Markdown, code), else a card.
 import { save } from '@tauri-apps/plugin-dialog';
-import { Download, File } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { lazy, Suspense } from 'react';
+import { FilePreview } from '@/components/file-preview';
 import { Button, Dialog } from '@/components/ui';
-import { api, assetUrl, type AssetInfo } from '@/lib/api';
+import { api, type AssetInfo } from '@/lib/api';
 import { useToast } from '@/lib/toast';
 import { message } from '@/lib/utils';
 
@@ -40,18 +41,10 @@ export function AssetViewer({ asset, onClose, find }: { asset: AssetInfo | null;
         <PdfViewer asset={asset} onClose={onClose} find={find} />
       </Suspense>
     );
-  const image = asset.mime.startsWith('image/');
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={asset.name} description={`${formatBytes(asset.size)} · ${asset.mime}`} width={720}>
-      <div className="flex min-h-40 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
-        {image ? (
-          <img src={assetUrl(asset.id)} alt={asset.name} className="max-h-[60vh] max-w-full object-contain" />
-        ) : (
-          <div className="flex flex-col items-center gap-2 py-10 text-[13px] text-muted-foreground">
-            <File className="size-8 text-faint" strokeWidth={1.5} />
-            No preview for this kind of file.
-          </div>
-        )}
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={asset.name} description={`${formatBytes(asset.size)} · ${asset.mime}`} width={960}>
+      <div className="min-h-40 overflow-hidden rounded-lg border border-border bg-muted/40 p-3">
+        <FilePreview asset={asset} big />
       </div>
       <div className="mt-3 flex justify-end">
         <Button size="md" onClick={() => void saveAsset(asset)}>

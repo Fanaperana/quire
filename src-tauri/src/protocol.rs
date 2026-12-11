@@ -6,9 +6,15 @@ use tauri::{Manager, UriSchemeContext, UriSchemeResponder};
 
 use crate::AppState;
 
+/// Types served as themselves: none of them can run script. Video and audio need their type,
+/// or `<video>`/`<audio>` refuse bytes sent with `nosniff` as `application/octet-stream`.
+fn inert(mime: &str) -> bool {
+    mime == "application/pdf" || (mime.starts_with("image/") && mime != "image/svg+xml") || mime.starts_with("video/") || mime.starts_with("audio/")
+}
+
 fn reply(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
     let mut r = Response::builder().status(status).header("Cache-Control", "no-store").header("X-Content-Type-Options", "nosniff");
-    if mime == "application/pdf" || mime.starts_with("image/") && mime != "image/svg+xml" {
+    if inert(mime) {
         r = r.header("Content-Type", mime);
     } else {
         // Anything that could hold script (HTML, SVG, unknown types) is served as inert bytes
@@ -43,4 +49,21 @@ pub fn handle<R: tauri::Runtime>(ctx: UriSchemeContext<'_, R>, req: Request<Vec<
             Err(_) => responder.respond(reply(StatusCode::NOT_FOUND, "text/plain", b"not found".to_vec())),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_inert_types_keep_their_type() {
+        let ct = |m: &str| reply(StatusCode::OK, m, vec![]).headers().get("Content-Type").and_then(|v| v.to_str().ok()).map(String::from);
+        for m in ["application/pdf", "image/png", "video/mp4", "audio/mpeg"] {
+            assert_eq!(ct(m).as_deref(), Some(m));
+        }
+        for m in ["text/html", "application/json", "text/plain", "application/xhtml+xml", ""] {
+            assert_eq!(ct(m).as_deref(), Some("application/octet-stream"), "{m}");
+            assert!(reply(StatusCode::OK, m, vec![]).headers().get("Content-Security-Policy").is_some_and(|v| v.to_str().unwrap_or("").contains("sandbox")));
+        }
+    }
 }

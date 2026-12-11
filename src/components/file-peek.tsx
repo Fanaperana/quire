@@ -1,15 +1,16 @@
-// A file in the side drawer: its preview (image, PDF pages, or a card), its details and the
-// actions on it. "Open full" shows the full viewer, as a double-click in Files does.
-import { ArrowUpRight, Download, File, FileText, Image as ImageIcon, Maximize2, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+// A file in the side drawer: its preview (FilePreview: images, PDF pages, media, text of any
+// kind, or a card), its details and the actions on it. "Open full" shows the full viewer, as a double-click in Files does.
+import { ArrowUpRight, Download, File, FileAudio, FileCode, FileText, FileVideo, Image as ImageIcon, Maximize2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { AssetViewer, formatBytes, useSaveAsset } from '@/components/asset-viewer';
+import { FilePreview, previewKind, type PreviewKind } from '@/components/file-preview';
 import { TagEditor } from '@/components/tag-editor';
 import { Button, Tip } from '@/components/ui';
-import { api, assetUrl, type AssetInfo } from '@/lib/api';
+import { api, type AssetInfo } from '@/lib/api';
 import { useApp } from '@/lib/store';
 import { relative } from '@/lib/utils';
 
-const PdfPages = lazy(() => import('@/components/pdf/pdf-pages').then((m) => ({ default: m.PdfPages })));
+const ICONS: Record<PreviewKind, typeof File> = { image: ImageIcon, pdf: FileText, video: FileVideo, audio: FileAudio, json: FileCode, csv: FileText, markdown: FileText, text: FileCode, none: File };
 
 export function FilePeek({ id }: { id: string }) {
   const { version, go, closePeek, change } = useApp();
@@ -40,9 +41,8 @@ export function FilePeek({ id }: { id: string }) {
       </div>
     );
 
-  const image = asset.mime.startsWith('image/');
-  const pdf = asset.mime === 'application/pdf';
-  const Icon = image ? ImageIcon : pdf ? FileText : File;
+  const kind = previewKind(asset);
+  const Icon = ICONS[kind];
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
@@ -81,22 +81,9 @@ export function FilePeek({ id }: { id: string }) {
         <TagEditor on="file" tags={asset.tags} onChange={(tags) => void change({ op: 'set_asset_tags', asset: asset.id, tags })} />
       </div>
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-muted/40 p-4" onDoubleClick={() => setFull(true)}>
-        {image ? (
-          <img src={assetUrl(asset.id)} alt={asset.name} className="mx-auto max-w-full rounded-sm object-contain shadow-sm" />
-        ) : pdf ? (
-          <Suspense fallback={<p className="py-8 text-center text-[13px] text-faint">Loading…</p>}>
-            <PdfPages assetId={asset.id} root={scroller.current} />
-          </Suspense>
-        ) : (
-          <div className="flex flex-col items-center gap-2 py-12 text-[13px] text-muted-foreground">
-            <File className="size-8 text-faint" strokeWidth={1.5} />
-            No preview for this kind of file.
-            <Button size="sm" onClick={() => void saveAsset(asset)}>
-              <Download /> Save a copy…
-            </Button>
-          </div>
-        )}
+      <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-muted/40 p-4" onDoubleClick={() => (kind === 'image' || kind === 'pdf') && setFull(true)}>
+        {/* A double-click in text selects a word, so only pictures open full on one. */}
+        <FilePreview asset={asset} root={scroller.current} onSave={() => void saveAsset(asset)} />
       </div>
       {full && <AssetViewer asset={asset} onClose={() => setFull(false)} />}
     </div>
