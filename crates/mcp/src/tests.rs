@@ -358,3 +358,58 @@ async fn a_reopened_vault_answers_and_still_checks_the_token() {
     assert_eq!(app.oneshot(call(&secret)).await.unwrap().status(), StatusCode::OK);
     assert!(shared.read().unwrap().is_some());
 }
+
+/// The in-app agent's server takes only its session secret, never a vault token, and never
+/// asks to reopen a locked vault. Its changes are audited under the session's name.
+#[tokio::test]
+async fn a_session_server_takes_only_its_secret() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tower::ServiceExt;
+
+    let (_d, v) = vault();
+    let (_, vault_token) = tokens::create(&v, "outside", Scope { root: None, write: true }).unwrap();
+    let shared: Shared = Arc::new(RwLock::new(Some(Arc::new(v))));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let asked2 = asked.clone();
+    let hooks = Hooks {
+        on_change: Arc::new(|| {}),
+        on_activity: Arc::new(|| {}),
+        reopen: Arc::new(move |_: &str| {
+            asked2.fetch_add(1, Ordering::SeqCst);
+            true
+        }),
+    };
+    let secret: Arc<str> = Arc::from("session-secret-123");
+    let token = TokenInfo::session("Quire Agent", Scope { root: None, write: true });
+    let revoked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let app = router_with(shared.clone(), 4001, hooks, Auth::Session { secret, token, revoked: revoked.clone() });
+    let call = |bearer: &str, body: &str| {
+        axum::http::Request::post("/mcp")
+            .header("host", "127.0.0.1:4001")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {bearer}"))
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap()
+    };
+    let create = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_page","arguments":{"title":"From the agent","body":"hi"}}}"#;
+
+    for wrong in [vault_token.as_str(), "", "session-secret-12"] {
+        let r = app.clone().oneshot(call(wrong, create)).await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "{wrong:?}");
+    }
+    let r = app.clone().oneshot(call("session-secret-123", create)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let v = shared.read().unwrap().clone().unwrap();
+    let last = recent_audit(&v, 1).unwrap();
+    assert_eq!(last[0].by.as_deref(), Some("agent:Quire Agent"));
+
+    revoked.store(true, Ordering::SeqCst);
+    let r = app.clone().oneshot(call("session-secret-123", create)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "an ended session takes nothing, on any connection");
+    revoked.store(false, Ordering::SeqCst);
+
+    *shared.write().unwrap() = None;
+    let r = app.oneshot(call("session-secret-123", create)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "a session never reopens a locked vault");
+}

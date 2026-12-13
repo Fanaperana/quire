@@ -66,6 +66,14 @@ pub struct TokenInfo {
     hash: String,
 }
 
+impl TokenInfo {
+    /// A token that exists only in the app's memory for one agent session (the in-app agent):
+    /// never stored, never listed. `name` goes into the audit log as `agent:<name>`.
+    pub fn session(name: &str, scope: Scope) -> TokenInfo {
+        TokenInfo { id: format!("session-{name}"), name: name.into(), scope, created_at: crate::now(), last_used: None, hash: String::new() }
+    }
+}
+
 fn hash(v: &Vault, secret: &str) -> String {
     blake3::keyed_hash(&v.token_key().0, secret.as_bytes()).to_hex().to_string()
 }

@@ -50,15 +50,31 @@ pub struct Hooks {
     pub reopen: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
+/// Who may call a server.
+#[derive(Clone)]
+pub enum Auth {
+    /// The vault's agent tokens (Settings → Agents).
+    VaultTokens,
+    /// One secret that lives in the app's memory, for the in-app agent: no vault token, and
+    /// never a reopen of a locked vault. `revoked` ends it for good, also for connections
+    /// that are already open.
+    Session { secret: Arc<str>, token: TokenInfo, revoked: Arc<std::sync::atomic::AtomicBool> },
+}
+
 #[derive(Clone)]
 struct AppState {
     vault: Shared,
     port: u16,
     hooks: Hooks,
+    auth: Auth,
 }
 
 pub fn router(vault: Shared, port: u16, hooks: Hooks) -> Router {
-    Router::new().route("/mcp", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED })).with_state(AppState { vault, port, hooks })
+    router_with(vault, port, hooks, Auth::VaultTokens)
+}
+
+fn router_with(vault: Shared, port: u16, hooks: Hooks, auth: Auth) -> Router {
+    Router::new().route("/mcp", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED })).with_state(AppState { vault, port, hooks, auth })
 }
 
 /// Bind on 127.0.0.1 and serve until the task is dropped or aborted.
@@ -67,7 +83,14 @@ pub async fn serve(vault: Shared, port: u16, hooks: Hooks) -> std::io::Result<()
     axum::serve(listener, router(vault, port, hooks)).await
 }
 
-const WRITE_TOOLS: &[&str] = &["create_page", "update_page", "set_task", "add_row", "update_row", "trash_page"];
+/// Serve the in-app agent on a listener the caller bound (127.0.0.1, any free port).
+pub async fn serve_session(listener: tokio::net::TcpListener, vault: Shared, hooks: Hooks, secret: Arc<str>, token: TokenInfo, revoked: Arc<std::sync::atomic::AtomicBool>) -> std::io::Result<()> {
+    let port = listener.local_addr()?.port();
+    axum::serve(listener, router_with(vault, port, hooks, Auth::Session { secret, token, revoked })).await
+}
+
+/// Tools that change the vault.
+pub const WRITE_TOOLS: &[&str] = &["create_page", "update_page", "set_task", "add_row", "update_row", "trash_page"];
 
 fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
@@ -110,6 +133,12 @@ async fn handle(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<
     let denied = || (StatusCode::UNAUTHORIZED, Json(rpc_error(&id, -32002, "missing or revoked token, or the vault is locked"))).into_response();
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|s| s.strip_prefix("Bearer ")).unwrap_or_default().trim().to_string();
     let current = || st.vault.read().ok().and_then(|v| v.clone());
+    if let Auth::Session { secret, token, revoked } = &st.auth {
+        // Compare as BLAKE3 hashes: constant time.
+        let valid = !revoked.load(std::sync::atomic::Ordering::SeqCst) && blake3::hash(bearer.as_bytes()) == blake3::hash(secret.as_bytes());
+        let (Some(vault), true) = (current(), valid) else { return denied() };
+        return answer(&st, &id, vault, token.clone(), method, req).await;
+    }
     let vault = match current() {
         Some(v) => v,
         // Without a token there is nothing to reopen for.
@@ -128,6 +157,10 @@ async fn handle(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<
         Ok(Ok(Some(t))) => t,
         _ => return denied(),
     };
+    answer(&st, &id, vault, token, method, req).await
+}
+
+async fn answer(st: &AppState, id: &Value, vault: Arc<Vault>, token: TokenInfo, method: String, req: Value) -> Response {
     (st.hooks.on_activity)();
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let wrote = method == "tools/call" && params.get("name").and_then(Value::as_str).is_some_and(|n| WRITE_TOOLS.contains(&n));
@@ -137,8 +170,8 @@ async fn handle(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<
     }
     let body = match out {
         Ok(Ok(result)) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Ok(Err((code, msg))) => rpc_error(&id, code, &msg),
-        Err(_) => rpc_error(&id, -32603, "internal error"),
+        Ok(Err((code, msg))) => rpc_error(id, code, &msg),
+        Err(_) => rpc_error(id, -32603, "internal error"),
     };
     Json(body).into_response()
 }
