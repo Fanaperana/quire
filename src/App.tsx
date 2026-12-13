@@ -1,4 +1,5 @@
 import { ArchiveRestore, CalendarDays, Download, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
+import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
@@ -46,6 +47,12 @@ export function App() {
     );
   }, []);
   const onLocked = useCallback(() => setInfo(null), []);
+  // Opened without the passphrase (Unlock with Windows: at start, after Windows unlocks, or
+  // for an agent): show the vault.
+  useEffect(() => {
+    const off = listen<VaultInfo>('unlocked', (e) => setInfo(e.payload));
+    return () => void off.then((f) => f());
+  }, []);
   useEffect(() => void checkOnStart(), []);
   // The splash in index.html covers the start; fade it out once the first real screen is drawn.
   const ready = info !== undefined;

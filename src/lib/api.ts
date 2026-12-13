@@ -272,6 +272,20 @@ export interface AppSettings {
   sync_minutes: number;
   mcp_enabled: boolean;
   mcp_port: number;
+  /** Closing the window hides it in the tray; agents keep working. */
+  keep_in_tray: boolean;
+  /** Lock the vault when Windows locks. */
+  lock_with_windows: boolean;
+}
+
+export interface BackgroundState {
+  /** "Unlock with Windows" can be offered on this system. */
+  supported: boolean;
+  /** The open vault's key is stored under Windows. */
+  unlock_with_windows: boolean;
+  start_at_login: boolean;
+  /** The tray icon is there, so a closed window can come back. */
+  tray: boolean;
 }
 
 export interface TokenInfo {
@@ -393,6 +407,11 @@ export const api = {
   touch: () => invoke<void>('touch'),
 
   mcpInfo: () => invoke<McpInfo>('mcp_info'),
+  backgroundState: () => invoke<BackgroundState>('background_state'),
+  setUnlockWithWindows: (enabled: boolean) => invoke<void>('unlock_with_windows_set', { enabled }),
+  setStartAtLogin: (enabled: boolean) => invoke<void>('start_at_login_set', { enabled }),
+  windowsUnlockPaths: () => invoke<string[]>('windows_unlock_paths'),
+  unlockWithWindows: (path: string) => invoke<VaultInfo>('vault_unlock_windows', { path }),
   tokens: () => invoke<TokenInfo[]>('tokens_list'),
   createToken: (name: string, root: string | null, write: boolean) => invoke<{ info: TokenInfo; secret: string }>('token_create', { name, root, write }),
   revokeToken: (id: string) => invoke<void>('token_revoke', { id }),

@@ -21,7 +21,7 @@ quire-core = { path = "../crates/core" }
 quire-mcp = { path = "../crates/mcp" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-tauri = { version = "2.13.0", features = [] }
+tauri = { version = "2.13.0", features = ["tray-icon"] }
 tauri-plugin-dialog = "2.9.0"
 # Opens http(s) and mailto links from pages in the default browser.
 tauri-plugin-opener = "2.7.3"
@@ -29,6 +29,18 @@ tauri-plugin-opener = "2.7.3"
 tauri-plugin-mcp-bridge = { version = "0.13", optional = true }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Start at Windows sign-in, hidden in the tray (background.rs).
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+zeroize = "1.9.2"
+
+[target.'cfg(windows)'.dependencies]
+# DPAPI for "Unlock with Windows" (keystore.rs) and the Windows lock check (background.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_RemoteDesktop"] }
+
+[dev-dependencies]
+tempfile = "3"
+quire-core = { path = "../crates/core", features = ["test-util"] }
 
 [features]
 mcp-bridge = ["dep:tauri-plugin-mcp-bridge"]

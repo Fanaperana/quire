@@ -3,14 +3,16 @@
 //! idle, and syncs in the background when a remote is set.
 
 mod asset_cmds;
+mod background;
 mod csv_cmds;
 mod data_cmds;
 mod history_cmds;
+mod keystore;
 mod protocol;
 mod settings;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -37,6 +39,20 @@ pub struct AppState {
     transition: Mutex<()>,
     syncing: AtomicBool,
     last_sync: Mutex<Option<Result<Report, String>>>,
+    /// Stored vault keys and "locked by the person" marks (Local AppData: never roams).
+    key_dir: PathBuf,
+    /// Bumped by every lock: a reopen that started before a lock must not finish after it.
+    lock_gen: AtomicU64,
+    /// Checks agent tokens while the vault is locked (made at each lock; memory only).
+    token_gate: Mutex<Option<quire_core::tokens::TokenGate>>,
+    /// The tray icon is there, so a closed window can come back.
+    tray_ok: AtomicBool,
+    /// Windows is locked now (background.rs watches it).
+    session_locked: AtomicBool,
+    /// The vault was locked because Windows locked: open it again when Windows unlocks.
+    locked_by_session: AtomicBool,
+    /// The folder of the vault open last in this run.
+    last_dir: Mutex<Option<String>>,
 }
 
 pub(crate) type Res<T> = Result<T, String>;
@@ -52,12 +68,30 @@ impl AppState {
 
     fn lock(&self) {
         let _t = self.transition.lock();
+        self.lock_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if let Ok(mut v) = self.vault.write() {
-            *v = None;
+            // Keep only what checks tokens: an agent with a valid token may reopen it later.
+            if let Some(open) = v.take()
+                && let Ok(gate) = quire_core::tokens::TokenGate::of(&open)
+                && let Ok(mut g) = self.token_gate.lock()
+            {
+                *g = Some(gate);
+            }
         }
         if let Ok(mut s) = self.last_sync.lock() {
             *s = None;
         }
+    }
+
+    /// "Lock" from the window or the tray: stays locked until the person unlocks, also after
+    /// a restart (a mark next to the stored key).
+    fn lock_by_person(&self) {
+        if let Ok(v) = self.vault()
+            && keystore::has(&self.key_dir, &v.id())
+        {
+            keystore::set_paused(&self.key_dir, &v.id(), true);
+        }
+        self.lock();
     }
 
     fn touch(&self) {
@@ -81,9 +115,17 @@ pub(crate) async fn read<T: Send + 'static>(st: &AppState, f: impl FnOnce(&quire
 
 fn open_session(st: &AppState, v: Vault) -> Res<VaultInfo> {
     let _t = st.transition.lock().map_err(e)?;
+    install(st, v)
+}
+
+/// Make `v` the open vault. The caller holds `transition`.
+pub(crate) fn install(st: &AppState, v: Vault) -> Res<VaultInfo> {
     let info = v.info().map_err(e)?;
     st.touch();
     *st.vault.write().map_err(e)? = Some(Arc::new(v));
+    if let Ok(mut d) = st.last_dir.lock() {
+        *d = Some(info.dir.clone());
+    }
     if let Ok(mut s) = st.settings.lock() {
         let _ = s.upsert(&info.dir, &info.name);
     }
@@ -111,6 +153,7 @@ fn workspaces_list(st: State<AppState>) -> Res<Vec<Workspace>> {
 
 #[tauri::command]
 fn workspace_forget(st: State<AppState>, path: String) -> Res<()> {
+    background::forget(&st, &path);
     st.settings.lock().map_err(e)?.forget(&path).map_err(e)
 }
 
@@ -152,12 +195,16 @@ async fn vault_unlock(st: State<'_, AppState>, path: String, secret: String, rec
         return Err(format!("there is no Quire vault in {path}"));
     }
     let v = blocking(move || Vault::unlock(&PathBuf::from(path), &secret, recovery)).await?;
-    open_session(&st, v)
+    let info = open_session(&st, v)?;
+    if let Ok(v) = st.vault() {
+        background::after_passphrase(&st, &v);
+    }
+    Ok(info)
 }
 
 #[tauri::command]
 fn vault_lock(app: AppHandle, st: State<AppState>) {
-    st.lock();
+    st.lock_by_person();
     let _ = app.emit("locked", ());
 }
 
@@ -171,7 +218,10 @@ async fn vault_info(st: State<'_, AppState>) -> Res<VaultInfo> {
 #[tauri::command]
 async fn vault_change_passphrase(st: State<'_, AppState>, current: String, new: String) -> Res<()> {
     let v = st.vault()?;
-    blocking(move || v.change_passphrase(&current, &new)).await
+    let v2 = v.clone();
+    blocking(move || v2.change_passphrase(&current, &new)).await?;
+    background::after_passphrase(&st, &v);
+    Ok(())
 }
 
 /* Pages ---------------------------------------------------------------------- */
@@ -545,10 +595,17 @@ fn start_mcp(app: &AppHandle) {
     let handle = app.clone();
     let task = tauri::async_runtime::spawn(async move {
         let notify = handle.clone();
-        let on_change: quire_mcp::OnChange = Arc::new(move || {
-            let _ = notify.emit("vault-changed", ());
-        });
-        if let Err(err) = quire_mcp::serve(shared, s.mcp_port, on_change).await {
+        let active = handle.clone();
+        let reopen = handle.clone();
+        let hooks = quire_mcp::Hooks {
+            on_change: Arc::new(move || {
+                let _ = notify.emit("vault-changed", ());
+            }),
+            // An agent at work keeps the idle auto-lock away, as typing in the window does.
+            on_activity: Arc::new(move || active.state::<AppState>().touch()),
+            reopen: Arc::new(move |bearer: &str| background::reopen_for_agent(&reopen, bearer)),
+        };
+        if let Err(err) = quire_mcp::serve(shared, s.mcp_port, hooks).await {
             let st = handle.state::<AppState>();
             if let Ok(mut m) = st.mcp_error.lock() {
                 *m = Some(format!("cannot listen on port {}: {err}", s.mcp_port));
@@ -674,6 +731,9 @@ fn seed_welcome(v: &Vault) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        // First: a second start (the Start menu while Quire sits in the tray) shows this one.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| background::show_window(app)))
+        .plugin(tauri_plugin_autostart::Builder::new().args([background::HIDDEN_ARG]).build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Updates come only from the endpoint in tauri.conf.json and install only when signed by
@@ -694,15 +754,35 @@ pub fn run() {
                 transition: Mutex::new(()),
                 syncing: AtomicBool::new(false),
                 last_sync: Mutex::new(None),
+                key_dir: app.path().app_local_data_dir()?,
+                lock_gen: AtomicU64::new(0),
+                token_gate: Mutex::new(None),
+                tray_ok: AtomicBool::new(false),
+                session_locked: AtomicBool::new(false),
+                locked_by_session: AtomicBool::new(false),
+                last_dir: Mutex::new(None),
             });
+            background::tray(app.handle());
+            // The window starts hidden (tauri.conf.json): shown now unless started at sign-in.
+            if !std::env::args().any(|a| a == background::HIDDEN_ARG) {
+                background::show_window(app.handle());
+            }
             start_mcp(app.handle());
             start_timers(app.handle().clone());
+            background::unlock_at_start(app.handle());
+            background::watch_session(app.handle());
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
-                window.state::<AppState>().lock();
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if let Some(w) = window.app_handle().get_webview_window(window.label())
+                    && background::keep_running(&w)
+                {
+                    api.prevent_close();
+                }
             }
+            tauri::WindowEvent::Destroyed => window.state::<AppState>().lock(),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             lock_state,
@@ -761,6 +841,11 @@ pub fn run() {
             token_create,
             token_revoke,
             touch,
+            background::background_state,
+            background::unlock_with_windows_set,
+            background::start_at_login_set,
+            background::windows_unlock_paths,
+            background::vault_unlock_windows,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Quire");

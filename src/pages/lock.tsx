@@ -1,6 +1,6 @@
 // Before a vault is open: pick a known vault, open a folder, or create a new one.
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { ArchiveRestore, ArrowLeft, Copy, FolderOpen, KeyRound, Loader2, Lock, NotebookPen, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { ArchiveRestore, ArrowLeft, Copy, FolderOpen, KeyRound, Loader2, Lock, MonitorSmartphone, NotebookPen, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Checkbox, Field, Input } from '@/components/ui';
 import { api, type VaultInfo, type Workspace } from '@/lib/api';
@@ -146,6 +146,21 @@ function Unlock({ path, title, onBack, onOpen }: { path: string; title: string; 
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Unlock with Windows is set up for this vault: one click instead of the passphrase.
+  const [byWindows, setByWindows] = useState(false);
+  useEffect(() => {
+    void api.windowsUnlockPaths().then((p) => setByWindows(p.includes(path)), () => setByWindows(false));
+  }, [path]);
+  const withWindows = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      onOpen(await api.unlockWithWindows(path));
+    } catch (err) {
+      setError(message(err));
+      setBusy(false);
+    }
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!secret) return;
@@ -175,6 +190,11 @@ function Unlock({ path, title, onBack, onOpen }: { path: string; title: string; 
         <Button type="submit" variant="primary" size="md" className="w-full" disabled={busy || !secret}>
           <KeyRound /> {busy ? 'Unlocking…' : 'Unlock'}
         </Button>
+        {byWindows && (
+          <Button type="button" size="md" className="w-full" disabled={busy} onClick={() => void withWindows()}>
+            <MonitorSmartphone /> Unlock with Windows
+          </Button>
+        )}
         <button
           type="button"
           className="w-full text-center text-[12px] text-muted-foreground hover:text-foreground"

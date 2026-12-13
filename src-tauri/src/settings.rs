@@ -24,11 +24,16 @@ pub struct AppSettings {
     /// Serve the MCP server for agents on 127.0.0.1.
     pub mcp_enabled: bool,
     pub mcp_port: u16,
+    /// Closing the window hides it in the tray; the MCP server keeps serving agents. On by
+    /// default on Windows only: some Linux desktops show no tray icon.
+    pub keep_in_tray: bool,
+    /// Lock the vault when Windows locks (Win+L); "Unlock with Windows" opens it again.
+    pub lock_with_windows: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        AppSettings { auto_lock_minutes: 15, sync_minutes: 5, mcp_enabled: true, mcp_port: 47834 }
+        AppSettings { auto_lock_minutes: 15, sync_minutes: 5, mcp_enabled: true, mcp_port: 47834, keep_in_tray: cfg!(windows), lock_with_windows: true }
     }
 }
 
