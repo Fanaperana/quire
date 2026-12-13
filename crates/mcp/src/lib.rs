@@ -33,24 +33,38 @@ const GUIDE: &str = include_str!("guide.md");
 const PROTOCOL: &str = "2025-06-18";
 const MAX_BODY: usize = 2 * 1024 * 1024;
 
-/// Called after a tool changed the vault, so the app can refresh its window.
+/// A callback from the server to the app.
 pub type OnChange = Arc<dyn Fn() + Send + Sync>;
+
+/// What the app hears from the server.
+#[derive(Clone)]
+pub struct Hooks {
+    /// After a tool changed the vault, so the app can refresh its window.
+    pub on_change: OnChange,
+    /// After a request with a valid token, so the app's idle auto-lock does not cut off an
+    /// agent at work. Never for a refused request: an unknown caller cannot keep a vault open.
+    pub on_activity: OnChange,
+    /// Asked with the request's bearer token when a request comes for a locked vault. The app
+    /// must reopen only for a token it can check without the vault (`tokens::TokenGate`),
+    /// then answer true. Runs off the async threads. The token is checked again after.
+    pub reopen: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+}
 
 #[derive(Clone)]
 struct AppState {
     vault: Shared,
     port: u16,
-    on_change: OnChange,
+    hooks: Hooks,
 }
 
-pub fn router(vault: Shared, port: u16, on_change: OnChange) -> Router {
-    Router::new().route("/mcp", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED })).with_state(AppState { vault, port, on_change })
+pub fn router(vault: Shared, port: u16, hooks: Hooks) -> Router {
+    Router::new().route("/mcp", post(handle).get(|| async { StatusCode::METHOD_NOT_ALLOWED })).with_state(AppState { vault, port, hooks })
 }
 
 /// Bind on 127.0.0.1 and serve until the task is dropped or aborted.
-pub async fn serve(vault: Shared, port: u16, on_change: OnChange) -> std::io::Result<()> {
+pub async fn serve(vault: Shared, port: u16, hooks: Hooks) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
-    axum::serve(listener, router(vault, port, on_change)).await
+    axum::serve(listener, router(vault, port, hooks)).await
 }
 
 const WRITE_TOOLS: &[&str] = &["create_page", "update_page", "set_task", "add_row", "update_row", "trash_page"];
@@ -94,18 +108,32 @@ async fn handle(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<
     }
     // A locked vault answers exactly like a bad token.
     let denied = || (StatusCode::UNAUTHORIZED, Json(rpc_error(&id, -32002, "missing or revoked token, or the vault is locked"))).into_response();
-    let Some(vault) = st.vault.read().ok().and_then(|v| v.clone()) else { return denied() };
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|s| s.strip_prefix("Bearer ")).unwrap_or_default().trim().to_string();
+    let current = || st.vault.read().ok().and_then(|v| v.clone());
+    let vault = match current() {
+        Some(v) => v,
+        // Without a token there is nothing to reopen for.
+        None if bearer.is_empty() => return denied(),
+        None => {
+            let (reopen, b) = (st.hooks.reopen.clone(), bearer.clone());
+            if !tokio::task::spawn_blocking(move || reopen(&b)).await.unwrap_or(false) {
+                return denied();
+            }
+            let Some(v) = current() else { return denied() };
+            v
+        }
+    };
     let v2 = vault.clone();
     let token = match tokio::task::spawn_blocking(move || quire_core::tokens::verify(&v2, &bearer)).await {
         Ok(Ok(Some(t))) => t,
         _ => return denied(),
     };
+    (st.hooks.on_activity)();
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let wrote = method == "tools/call" && params.get("name").and_then(Value::as_str).is_some_and(|n| WRITE_TOOLS.contains(&n));
     let out = tokio::task::spawn_blocking(move || dispatch(&vault, &token, &method, &params)).await;
     if wrote && matches!(&out, Ok(Ok(r)) if r["isError"] == false) {
-        (st.on_change)();
+        (st.hooks.on_change)();
     }
     let body = match out {
         Ok(Ok(result)) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),

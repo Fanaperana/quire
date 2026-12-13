@@ -14,3 +14,5 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "s
 [dev-dependencies]
 quire-core = { path = "../core", features = ["test-util"] }
 tempfile = "3.27.0"
+# Drive the router in tests without a socket.
+tower = { version = "0.5.3", features = ["util"] }

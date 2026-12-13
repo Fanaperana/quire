@@ -276,3 +276,85 @@ fn read_page_lists_the_page_files() {
     let (_, r) = tool(&v, &t, "read_page", json!({ "id": page }));
     assert_eq!(r["files"][0]["tags"], json!(["specs"]));
 }
+
+/// Only a request with a valid token counts as activity: a caller without one, or any caller
+/// while the vault is locked, must not keep the vault open.
+#[tokio::test]
+async fn only_an_accepted_request_counts_as_activity() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tower::ServiceExt;
+
+    let (_d, v) = vault();
+    let (_, secret) = tokens::create(&v, "agent", Scope { root: None, write: false }).unwrap();
+    let shared: Shared = Arc::new(RwLock::new(Some(Arc::new(v))));
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counter = seen.clone();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let asked2 = asked.clone();
+    let hooks = Hooks {
+        on_change: Arc::new(|| {}),
+        on_activity: Arc::new(move || _ = counter.fetch_add(1, Ordering::SeqCst)),
+        // Refuse to reopen, and count the asks.
+        reopen: Arc::new(move |bearer: &str| {
+            assert!(!bearer.is_empty(), "the bearer reaches the app");
+            asked2.fetch_add(1, Ordering::SeqCst);
+            false
+        }),
+    };
+    let app = router(shared.clone(), 4000, hooks);
+    let call = |bearer: &str| {
+        axum::http::Request::post("/mcp")
+            .header("host", "127.0.0.1:4000")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {bearer}"))
+            .body(axum::body::Body::from(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))
+            .unwrap()
+    };
+
+    let r = app.clone().oneshot(call("qk_wrong")).await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(seen.load(Ordering::SeqCst), 0, "a bad token is not activity");
+
+    let r = app.clone().oneshot(call(&secret)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+
+    *shared.write().unwrap() = None;
+    let r = app.oneshot(call(&secret)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(seen.load(Ordering::SeqCst), 1, "a locked vault is not activity");
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "a locked vault asks the app to reopen it once");
+}
+
+/// A locked vault the app reopens on request answers the same request, after the token check.
+#[tokio::test]
+async fn a_reopened_vault_answers_and_still_checks_the_token() {
+    use tower::ServiceExt;
+
+    let (_d, v) = vault();
+    let (_, secret) = tokens::create(&v, "agent", Scope { root: None, write: false }).unwrap();
+    let kept = Arc::new(v);
+    let shared: Shared = Arc::new(RwLock::new(None));
+    let (target, again) = (shared.clone(), kept.clone());
+    let hooks = Hooks {
+        on_change: Arc::new(|| {}),
+        on_activity: Arc::new(|| {}),
+        reopen: Arc::new(move |_: &str| {
+            *target.write().unwrap() = Some(again.clone());
+            true
+        }),
+    };
+    let app = router(shared.clone(), 4000, hooks);
+    let call = |bearer: &str| {
+        axum::http::Request::post("/mcp")
+            .header("host", "127.0.0.1:4000")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {bearer}"))
+            .body(axum::body::Body::from(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))
+            .unwrap()
+    };
+    assert_eq!(app.clone().oneshot(call("qk_wrong")).await.unwrap().status(), StatusCode::UNAUTHORIZED, "reopened, but a bad token is still refused");
+    *shared.write().unwrap() = None;
+    assert_eq!(app.oneshot(call(&secret)).await.unwrap().status(), StatusCode::OK);
+    assert!(shared.read().unwrap().is_some());
+}
