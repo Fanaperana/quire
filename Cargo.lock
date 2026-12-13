@@ -3439,7 +3439,7 @@ dependencies = [
 
 [[package]]
 name = "quire-app"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "quire-core",
  "quire-mcp",
@@ -3463,7 +3463,7 @@ dependencies = [
 
 [[package]]
 name = "quire-core"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "argon2",
  "blake3",
@@ -3486,7 +3486,7 @@ dependencies = [
 
 [[package]]
 name = "quire-mcp"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "axum",
  "blake3",
@@ -3499,7 +3499,7 @@ dependencies = [
 
 [[package]]
 name = "quire-server"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "axum",
  "blake3",
