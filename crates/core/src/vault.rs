@@ -114,7 +114,7 @@ impl Vault {
         Self::open_with_dek(dir, kf, dek)
     }
 
-    fn open_with_dek(dir: &Path, keyfile: KeyFile, dek: Key) -> Result<Vault> {
+    pub(crate) fn open_with_dek(dir: &Path, keyfile: KeyFile, dek: Key) -> Result<Vault> {
         let objects = ObjectStore::new(dir, &dek);
         let blobs = BlobStore::new(dir, &dek);
         let history = HistoryStore::new(dir, &dek);
@@ -186,6 +186,12 @@ impl Vault {
         kf.save(&self.dir)?;
         drop(kf);
         crate::change::audit(self, "passphrase.change", None)
+    }
+
+    /// This vault's key for this device, to keep under OS protection ("Unlock with Windows").
+    pub fn device_key(&self) -> Result<crate::device_key::DeviceKey> {
+        let kf = self.keyfile.lock().map_err(|_| Error::Locked)?;
+        crate::device_key::DeviceKey::new(&kf, &self.dek)
     }
 
     /// Reload `vault.json` after a sync replaced it (a passphrase changed on another device).
