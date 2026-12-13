@@ -1,6 +1,7 @@
-import { ArchiveRestore, CalendarDays, Download, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
+import { ArchiveRestore, Bot, CalendarDays, Download, Hash, History, Tag, Database, FilePlus2, Files, Home, ListTodo, Lock, NotebookPen, Plus, Settings, Sparkles, Star, Trash2 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useState } from 'react';
+import { AgentPanel } from '@/components/agent-panel';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageTree } from '@/components/page-tree';
 import { PeekDrawer } from '@/components/peek-drawer';
@@ -94,6 +95,7 @@ function Main() {
 function Shell() {
   const { info, tree, route, go, back, newPage, lock, refresh } = useApp();
   const [palette, setPalette] = useState(false);
+  const [agent, setAgent] = useState(false);
   const open = useOpenTaskCount();
   const tags = useAllTags();
   const favorites = tree.filter((p) => p.favorite);
@@ -119,6 +121,9 @@ function Shell() {
       } else if (mod && e.key.toLowerCase() === 'l' && e.shiftKey) {
         e.preventDefault();
         lock();
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setAgent((a) => !a);
       } else if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault();
         back();
@@ -134,6 +139,7 @@ function Shell() {
     { id: 'home', keywords: 'home dashboard', label: 'Go to Home', icon: Home, run: () => go({ name: 'home' }) },
     { id: 'tasks', keywords: 'tasks todo checklist due', label: 'Go to Tasks', icon: ListTodo, run: () => go({ name: 'tasks' }) },
     { id: 'calendar', keywords: 'calendar month schedule dates', label: 'Go to Calendar', icon: CalendarDays, run: () => go({ name: 'calendar' }) },
+    { id: 'agent', keywords: 'agent ask ai chat claude ollama assistant', label: 'Ask the agent', icon: Bot, run: () => setAgent(true) },
     {
       id: 'example',
       keywords: 'example sample template demo workflow',
@@ -175,6 +181,7 @@ function Shell() {
             <NavItem icon={<ListTodo />} label="Tasks" count={open} active={route.name === 'tasks'} onClick={() => go({ name: 'tasks' })} />
             <NavItem icon={<CalendarDays />} label="Calendar" active={route.name === 'calendar'} onClick={() => go({ name: 'calendar' })} />
             <NavItem icon={<Files />} label="Files" active={route.name === 'files'} onClick={() => go({ name: 'files' })} />
+            <NavItem icon={<Bot />} label="Agent" active={agent} onClick={() => setAgent((a) => !a)} trailing={<span className="text-[11px] text-faint">{modKey}+J</span>} />
             <NavItem icon={<Settings />} label="Settings" active={route.name === 'settings' || route.name === 'activity'} onClick={() => go({ name: 'settings' })} />
           </div>
         }
@@ -243,6 +250,7 @@ function Shell() {
         <Main />
       </main>
       <PeekDrawer />
+      <AgentPanel open={agent} onClose={() => setAgent(false)} />
       <CommandPalette open={palette} setOpen={setPalette} commands={commands} results={(q, setQ) => <SearchResults q={q} setQ={setQ} close={() => setPalette(false)} />} />
     </div>
   );

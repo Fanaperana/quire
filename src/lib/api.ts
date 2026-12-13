@@ -276,7 +276,37 @@ export interface AppSettings {
   keep_in_tray: boolean;
   /** Lock the vault when Windows locks. */
   lock_with_windows: boolean;
+  /** The in-app agent's backend. */
+  agent_backend: AgentBackend;
+  /** Claude Code's model; empty: the CLI's default. */
+  claude_model: string;
+  ollama_url: string;
+  ollama_model: string;
 }
+
+export type AgentBackend = 'claude_code' | 'ollama';
+
+export interface AgentStatus {
+  backend: AgentBackend;
+  /** Where `claude` was found, if anywhere. */
+  claude: string | null;
+  /** Ollama's models, or null when it does not answer. */
+  ollama: string[] | null;
+}
+
+/** A page a tool changed. `created`: Undo moves it to the trash. */
+export interface AgentPageRef {
+  id: string;
+  title: string;
+  created: boolean;
+}
+
+/** The `agent` event: one step of an answer. */
+export type AgentEvent =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; id: string; name: string; input: Record<string, unknown> }
+  | { kind: 'tool_done'; id: string; ok: boolean; write: boolean; page: AgentPageRef | null }
+  | { kind: 'done'; error: string | null };
 
 export interface BackgroundState {
   /** "Unlock with Windows" can be offered on this system. */
@@ -403,6 +433,11 @@ export const api = {
   syncNow: () => invoke<SyncReport>('sync_now'),
 
   settings: () => invoke<AppSettings>('settings_get'),
+  agentStatus: () => invoke<AgentStatus>('agent_status'),
+  /** Send a message to the agent; the answer comes as `agent` events. */
+  agentSend: (text: string, page: string | null) => invoke<void>('agent_send', { text, page }),
+  agentStop: () => invoke<void>('agent_stop'),
+  agentReset: () => invoke<void>('agent_reset'),
   setSettings: (settings: AppSettings) => invoke<void>('settings_set', { settings }),
   touch: () => invoke<void>('touch'),
 

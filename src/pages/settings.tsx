@@ -3,6 +3,7 @@ import { Activity, ArchiveRestore, Bot, Info, FolderOpen, HardDrive, KeyRound, L
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AboutSection } from '@/components/about-settings';
 import { AgentsSection } from '@/components/agents';
+import { AgentChatSettings } from '@/components/agent-settings';
 import { BackgroundSettings } from '@/components/background-settings';
 import { AppearanceSettings } from '@/components/appearance-settings';
 import { TextColorSettings } from '@/components/text-color-settings';
@@ -28,7 +29,7 @@ const TABS: { id: SettingsTab; label: string; icon: LucideIcon; hint: string }[]
   { id: 'backup', label: 'Backup', icon: ArchiveRestore, hint: 'Copies of this vault, and an export any app can read' },
   { id: 'security', label: 'Security', icon: ShieldCheck, hint: 'Passphrase and auto-lock' },
   { id: 'appearance', label: 'Appearance', icon: Palette, hint: 'Theme, colours and scale for this device' },
-  { id: 'agents', label: 'Agents', icon: Bot, hint: 'MCP server, tokens, and running in the background' },
+  { id: 'agents', label: 'Agents', icon: Bot, hint: 'The Agent panel, the MCP server and tokens, and running in the background' },
   { id: 'activity', label: 'Activity', icon: Activity, hint: 'What happened in this vault on this device. Kept encrypted in the vault folder, never synced, and never page text.' },
   { id: 'about', label: 'About', icon: Info, hint: 'Version and updates' },
 ];
@@ -171,6 +172,9 @@ export function SettingsScreen({ tab = 'vault' }: { tab?: SettingsTab }) {
               <div className="space-y-3">
                 <Section>
                   <AgentsSection settings={settings} save={save} />
+                </Section>
+                <Section>
+                  <AgentChatSettings settings={settings} save={save} />
                 </Section>
                 <Section>
                   <BackgroundSettings settings={settings} save={save} />

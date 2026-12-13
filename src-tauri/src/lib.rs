@@ -2,6 +2,7 @@
 //! web view through the `quire://` protocol (from memory, never from disk), auto-locks when
 //! idle, and syncs in the background when a remote is set.
 
+mod agent;
 mod asset_cmds;
 mod background;
 mod csv_cmds;
@@ -47,6 +48,8 @@ pub struct AppState {
     token_gate: Mutex<Option<quire_core::tokens::TokenGate>>,
     /// The tray icon is there, so a closed window can come back.
     tray_ok: AtomicBool,
+    /// The in-app agent's chat (agent/), ended by every lock.
+    agent: agent::Agent,
     /// Windows is locked now (background.rs watches it).
     session_locked: AtomicBool,
     /// The vault was locked because Windows locked: open it again when Windows unlocks.
@@ -69,6 +72,7 @@ impl AppState {
     fn lock(&self) {
         let _t = self.transition.lock();
         self.lock_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.agent.end();
         if let Ok(mut v) = self.vault.write() {
             // Keep only what checks tokens: an agent with a valid token may reopen it later.
             if let Some(open) = v.take()
@@ -758,6 +762,7 @@ pub fn run() {
                 lock_gen: AtomicU64::new(0),
                 token_gate: Mutex::new(None),
                 tray_ok: AtomicBool::new(false),
+                agent: agent::Agent::default(),
                 session_locked: AtomicBool::new(false),
                 locked_by_session: AtomicBool::new(false),
                 last_dir: Mutex::new(None),
@@ -841,6 +846,10 @@ pub fn run() {
             token_create,
             token_revoke,
             touch,
+            agent::agent_status,
+            agent::agent_send,
+            agent::agent_stop,
+            agent::agent_reset,
             background::background_state,
             background::unlock_with_windows_set,
             background::start_at_login_set,

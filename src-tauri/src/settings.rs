@@ -29,11 +29,39 @@ pub struct AppSettings {
     pub keep_in_tray: bool,
     /// Lock the vault when Windows locks (Win+L); "Unlock with Windows" opens it again.
     pub lock_with_windows: bool,
+    /// The in-app agent's backend.
+    pub agent_backend: AgentBackend,
+    /// Claude Code's model (`--model`); empty: the CLI's default.
+    pub claude_model: String,
+    /// Ollama's address and model.
+    pub ollama_url: String,
+    pub ollama_model: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentBackend {
+    /// The `claude` CLI, with Quire's tools only. Page text goes to Anthropic.
+    #[default]
+    ClaudeCode,
+    /// A local Ollama server. Page text stays on this PC.
+    Ollama,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        AppSettings { auto_lock_minutes: 15, sync_minutes: 5, mcp_enabled: true, mcp_port: 47834, keep_in_tray: cfg!(windows), lock_with_windows: true }
+        AppSettings {
+            auto_lock_minutes: 15,
+            sync_minutes: 5,
+            mcp_enabled: true,
+            mcp_port: 47834,
+            keep_in_tray: cfg!(windows),
+            lock_with_windows: true,
+            agent_backend: AgentBackend::ClaudeCode,
+            claude_model: String::new(),
+            ollama_url: "http://127.0.0.1:11434".into(),
+            ollama_model: String::new(),
+        }
     }
 }
 

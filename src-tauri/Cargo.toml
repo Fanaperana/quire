@@ -33,6 +33,9 @@ tauri-plugin-process = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 zeroize = "1.9.2"
+# The in-app agent's Ollama backend (local HTTP only, so no TLS).
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # DPAPI for "Unlock with Windows" (keystore.rs) and the Windows lock check (background.rs).
