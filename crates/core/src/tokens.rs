@@ -148,6 +148,30 @@ pub fn verify(v: &Vault, secret: &str) -> Result<Option<TokenInfo>> {
     Ok(Some(list[i].clone()))
 }
 
+/// Checks a token while the vault is locked, so a caller without a valid token cannot make the
+/// app reopen the vault. Holds the token-hash key (derived one way from the data key: it
+/// decrypts nothing) and the hashes of the tokens active when it was made. Memory only.
+pub struct TokenGate {
+    key: crate::crypto::Key,
+    hashes: Vec<blake3::Hash>,
+}
+
+impl TokenGate {
+    pub fn of(v: &Vault) -> Result<TokenGate> {
+        let hashes = load(v)?.iter().filter_map(|t| blake3::Hash::from_hex(&t.hash).ok()).collect();
+        Ok(TokenGate { key: v.token_key(), hashes })
+    }
+
+    pub fn admits(&self, secret: &str) -> bool {
+        if !secret.starts_with(PREFIX) {
+            return false;
+        }
+        let want = blake3::keyed_hash(&self.key.0, secret.as_bytes());
+        // blake3::Hash compares in constant time.
+        self.hashes.contains(&want)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -193,5 +217,19 @@ mod tests {
         apply(&v, Change::TrashPage { id: proj.clone() }).unwrap();
         let st = v.state().unwrap();
         assert!(!s.allows(&st, &st.pages[&proj]), "trashed pages are out of every scope");
+    }
+
+    #[test]
+    fn a_gate_admits_active_tokens_only() {
+        let (_d, v) = test_vault();
+        let (_, kept) = create(&v, "kept", Scope { root: None, write: false }).unwrap();
+        let (gone, gone_secret) = create(&v, "gone", Scope { root: None, write: false }).unwrap();
+        revoke(&v, &gone.id).unwrap();
+        let gate = TokenGate::of(&v).unwrap();
+        drop(v);
+        assert!(gate.admits(&kept));
+        assert!(!gate.admits(&gone_secret), "revoked");
+        assert!(!gate.admits("qk_made_up"));
+        assert!(!gate.admits(""));
     }
 }
